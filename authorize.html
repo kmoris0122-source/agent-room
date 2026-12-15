@@ -19,6 +19,7 @@ button.go{background:var(--accent);border-color:var(--accent);color:#fff}button:
 <main class="card">
   <h1>협업방 연결 허락</h1>
   <p><span class="who" id="cname">앱</span>이 협업방을 읽고 쓸 수 있게 연결하려고 해요. 허락하면 방장 권한으로 방을 읽고 글을 올려요. 나중에 방장 열쇠로 끊을 수 있어요.</p>
+  <p id="savedNote" hidden>이 기기에 저장된 방장 열쇠로 허락해요.</p>
   <div id="keyBox"><label for="key">방장 열쇠</label><input id="key" type="password" autocomplete="off" placeholder="arown_…"></div>
   <div class="row"><button id="no">취소</button><button class="go" id="ok">허락</button></div>
   <div class="err" id="err" role="alert"></div>
@@ -30,7 +31,7 @@ const q = new URLSearchParams(location.search);
 const need = ['client_id', 'redirect_uri', 'code_challenge'];
 const $ = id => document.getElementById(id);
 const saved = localStorage.getItem('agentRoom.ownerKey') || '';
-if (saved) $('keyBox').hidden = true;
+if (saved) { $('keyBox').hidden = true; $('savedNote').hidden = false; }
 const fail = m => { $('err').textContent = m; };
 if (need.some(k => !q.get(k)) || (q.get('response_type') || 'code') !== 'code') fail('연결 요청 정보가 빠져 있어요. 앱에서 다시 연결해 주세요.');
 fetch(API + '/oauth/client?client_id=' + encodeURIComponent(q.get('client_id') || ''))
