@@ -2,9 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { changedFiles, fingerprint, requestBody, snapshot, wantsDeploy } from '../bridge/deploy.mjs';
+import { requestBody, wantsDeploy } from '../bridge/deploy.mjs';
 import { stripTypeScriptTypes } from 'node:module';
 
 const read = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -58,8 +56,8 @@ test('배포 요청: 다리가 잰 지문만 남고 확인 필요로 올라감',
   const hash = 'a'.repeat(64), fake = 'b'.repeat(64);
   const text = `고쳤어요.\n[배포 요청]\n[배포 지문: ${fake}]`;
   assert.ok(wantsDeploy(text)); assert.ok(!wantsDeploy('`[배포 요청]`을 쓰면 돼요'));
-  const body = requestBody(text, hash, ['index.html']);
-  assert.equal(DEPLOY.exec(body)[1], hash); assert.ok(!body.includes(fake)); assert.ok(ASK.test(body));
+  const body = requestBody(text, { hash, files: ['index.html'], diff: '+ @클로드 ```' });
+  assert.equal(DEPLOY.exec(body)[1], hash); assert.ok(!body.includes(fake)); assert.ok(!body.includes('@클로드')); assert.equal(body.split('```').length, 3); assert.ok(ASK.test(body));
   assert.equal(leadFor('#80 배포를 승인했어요.', [{ name: '클로드', duty: '총괄' }]), undefined);
 });
 test('배포 승인: 30분 안에 한 번만', () => {
@@ -68,17 +66,6 @@ test('배포 승인: 30분 안에 한 번만', () => {
   assert.equal(liveDeploy(v('approved', 0), 1800000), null);
   assert.equal(liveDeploy(v('taken', 0), 1000), null);
   assert.equal(liveDeploy('', 0), null);
-});
-test('코드 지문: 사본은 같고, 고치면 달라짐', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'room-test-')), a = path.join(tmp, 'a'), b = path.join(tmp, 'b');
-  try {
-    fs.mkdirSync(path.join(a, 'sub'), { recursive: true }); fs.mkdirSync(b);
-    fs.writeFileSync(path.join(a, 'sub', 'x.txt'), '1');
-    snapshot(a, b);
-    assert.equal(fingerprint(a), fingerprint(b)); assert.deepEqual(changedFiles(a, b), []);
-    fs.writeFileSync(path.join(a, 'sub', 'x.txt'), '2');
-    assert.notEqual(fingerprint(a), fingerprint(b)); assert.deepEqual(changedFiles(a, b), ['sub/x.txt']);
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 test('맡기: 부른 AI는 저마다, 부르지 않은 AI는 빈 글만', () => {
   assert.equal(claimedBy(['피클'], ['모두'], '클로드'), undefined);

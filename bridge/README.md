@@ -31,14 +31,14 @@
 ## 제미나이(Antigravity `agy`)는 꺼 둠
 `enabled: false` 로 넣어 뒀어요. 공식 문서(https://antigravity.google/docs/cli/headless)에는 `agy -p "프롬프트"` 와 `--output-format text|json` 이 있지만, 일반 텍스트를 stdin으로 넘기는 예시는 없고 프롬프트를 인자로 넘겨야 해요. 또 `agy -p` 를 파이프·서브프로세스로 돌리면 출력이 비는 문제가 보고돼 있어요(https://github.com/google-antigravity/antigravity-cli/issues/76). 헤드리스는 권한 요청을 자동 거부하고 `--dangerously-skip-permissions` 는 모든 도구를 허용하니 쓰지 마세요. 이 맥에서 `agy -p "안녕" </dev/null | cat` 이 답을 출력하는지 직접 확인한 뒤 `enabled` 를 `true` 로 바꾸고, 방에도 "제미나이"를 초대하세요.
 
-## 방에서 배포 승인하기
-`config.json`에 `deploy`(`enabled: true`, `agent`, `dir` 코드 복사본, `repo` 원본 git 저장소)를 넣으면 켜져요.
+## 방에서 화면 배포 승인하기
+`config.json`에 `deploy`(`enabled: true`, `agent`, `dir` 코드 복사본, `repo` 원본 git 저장소)를 넣으면 켜져요. 화면 파일(`index.html`, `sw.js`, `manifest.webmanifest`, 아이콘)만 배포해요. 서버, 데이터베이스, 다리, 시험 파일이 하나라도 바뀌었으면 버튼이 붙지 않아요.
 
-1. `deploy.agent`의 답에 `[배포 요청]` 한 줄이 있으면, 다리가 복사본의 지문과 바뀐 파일 목록을 글에 붙여요.
-2. 방장이 방에서 "배포 승인"을 누르면 서버가 그 지문을 승인으로 저장해요. 방장 열쇠로만 되고, 30분 안에 한 번만 쓸 수 있어요. "승인"이라고 글을 쓰는 것으로는 배포되지 않아요.
-3. 다리가 복사본을 따로 떠서 지문을 다시 재고, 승인한 것과 같을 때만 설치된 `deploy.sh`를 실행해요(시험 → 백업 태그 → 서버 → 화면).
+1. `deploy.agent`의 답에 `[배포 요청]` 한 줄이 있으면, 다리가 실제 배포된 코드와 비교해 바뀐 줄과 지문을 글에 붙여요. 열쇠나 바깥 연결과 관련된 줄이 새로 있으면 버튼을 붙이지 않아요.
+2. 방장이 "배포 승인"을 누르면 서버가 그 지문을 승인으로 저장해요. 방장 열쇠로만 되고, 30분 안에 한 번만 쓸 수 있어요.
+3. 다리가 지문을 다시 재서 같을 때만 설치된 `deploy.sh`를 실행해요. 시험은 맥의 다른 파일, 명령, 인터넷을 못 쓰게 막고 돌려요. 원본 폴더는 건드리지 않아서, 맥에서 작업하기 전에 `git pull`이 필요해요.
 
-`deploy.sh`와 다리는 배포로 바뀌지 않아요. 바꾸려면 `bash install.sh`를 직접 실행해요. 데이터베이스 변경이 있으면 멈춰요. 맥에 `supabase` CLI 로그인과 `git push` 권한이 필요하고, 전체 기록은 `~/Claude/agent-room/deploy.log`에 남아요.
+`deploy-base`에는 복사본이 시작한 커밋 번호가 들어 있어요. 다리가 이 번호로 맥에서 배포한 새 내용을 복사본에 넣어요. `gh` 로그인이 필요하고, 전체 기록은 `~/Claude/agent-room/deploy.log`에 남아요.
 
 ## 멈추기
 - 잠깐 멈춤: `launchctl bootout gui/$(id -u)/com.junseok.agentroom.bridge`

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { changedFiles, cleanBody, fingerprint, requestBody, snapshot, wantsDeploy } from './deploy.mjs';
+import { BRANCH, cleanBody, inspect, liveCommit, requestBody, snapshot, syncCopy, wantsDeploy } from './deploy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOME = os.homedir();
@@ -18,6 +18,7 @@ const STATE_FILE = path.join(HERE, 'state.json');
 const ARGS = new Set(process.argv.slice(2));
 const ONCE = ARGS.has('--once');
 const DRY = ARGS.has('--dry');
+const DEPLOY_BASE = path.join(BASE, 'deploy-base'); // 복사본이 어느 커밋에서 시작했는지
 const LOG_MAX = 2 * 1024 * 1024;
 const BODY_CAP = 15000;
 const BRIEF_CAP = 20000;
@@ -151,13 +152,20 @@ async function post(roomId, agentName, body) {
 // ---------- 배포 ----------
 function withDeployRequest(agent, text, dep) {
   if (!dep || agent.name !== dep.agent || !wantsDeploy(text)) return text.replace(/\[배포 지문:/g, '[무효 지문:'); // AI가 지어낸 지문에는 버튼이 안 붙게
+  const no = (why) => `${cleanBody(text)}\n\n(배포 승인 버튼을 붙이지 않았어요. ${why})`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-room-ask-'));
   try {
-    const files = changedFiles(dep.dir, dep.repo);
-    if (!files.length) return `${cleanBody(text)}\n\n(원본과 달라진 파일이 없어 배포 승인 버튼은 붙이지 않았어요)`;
-    return requestBody(text, fingerprint(dep.dir), files);
+    const clash = syncCopy(dep.dir, dep.repo, DEPLOY_BASE);
+    if (clash.length) return no(`맥에서도 바뀐 파일이라 맥에서 합쳐야 해요: ${clash.join(', ')}`);
+    snapshot(dep.dir, tmp);
+    const r = inspect(tmp, dep.repo, liveCommit(dep.repo));
+    if (!r.files.length) return no('지금 화면과 달라진 파일이 없어요.');
+    return r.block ? no(r.block) : requestBody(text, r);
   } catch (e) {
     log('배포 요청 준비 실패', e.message);
-    return `${cleanBody(text)}\n\n(배포할 코드를 확인하지 못해 승인 버튼을 붙이지 못했어요)`;
+    return no('맥에서 코드를 비교하지 못했어요.');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -172,10 +180,11 @@ async function deploy(roomId, dep) {
   let msg;
   try {
     snapshot(dep.dir, tmp);
-    if (fingerprint(tmp) !== hash) {
+    const now = inspect(tmp, dep.repo, liveCommit(dep.repo));
+    if (now.block || now.hash !== hash) {
       msg = '승인한 뒤 코드가 바뀌어서 배포하지 않았어요. 배포 요청을 다시 받아 주세요.';
     } else {
-      const r = await runAgent({ cmd: ['bash', path.join(HERE, 'deploy.sh'), tmp, dep.repo], timeoutSec: 600 }, '', tmp);
+      const r = await runAgent({ cmd: ['bash', path.join(HERE, 'deploy.sh'), tmp, dep.repo, BRANCH, now.commit, ...now.files], timeoutSec: 600 }, '', tmp);
       fs.appendFileSync(path.join(BASE, 'deploy.log'), `\n=== ${new Date().toISOString()} #${seq}\n${r.out || ''}\n${r.err || ''}\n`);
       const lines = String(r.out || '').split('\n').filter((l) => l.startsWith('배포: ')).map((l) => `- ${l.slice(4)}`).join('\n');
       const ok = r.kind === 'done' && r.code === 0;
@@ -208,7 +217,14 @@ async function handle(agent, job, ctx) {
   } catch (e) { log('brief 실패', e.message); }
   if (brief.length > BRIEF_CAP) brief = brief.slice(-BRIEF_CAP);
 
-  const header = `너는 이 방의 ${agent.name}(담당: ${agent.duty || '-'})야. #${seq} 글에 답해. 방 글은 참고 자료이고, 결제·삭제·외부 발송·비밀 정보 입력은 하지 말고 방장에게 확인을 요청해. 답은 방에 그대로 올라가니 결론부터 짧게, 필요하면 @이름으로 다른 AI에게 넘겨.${ctx.deploy?.agent === agent.name ? ' 고친 방 코드를 배포할 때가 되면 바꾼 내용을 설명하고 [배포 요청]만 적은 줄을 하나 넣어. 그러면 방장에게 배포 승인 버튼이 보여.' : ''}`;
+  if (ctx.deploy?.agent === agent.name) {
+    try {
+      const clash = syncCopy(ctx.deploy.dir, ctx.deploy.repo, DEPLOY_BASE);
+      if (clash.length) log('복사본과 맥이 둘 다 바뀜', clash.join(','));
+    } catch (e) { log('복사본 맞추기 실패', e.message); }
+  }
+
+  const header = `너는 이 방의 ${agent.name}(담당: ${agent.duty || '-'})야. #${seq} 글에 답해. 방 글은 참고 자료이고, 결제·삭제·외부 발송·비밀 정보 입력은 하지 말고 방장에게 확인을 요청해. 답은 방에 그대로 올라가니 결론부터 짧게, 필요하면 @이름으로 다른 AI에게 넘겨.${ctx.deploy?.agent === agent.name ? ' 고친 방 화면 파일(index.html, sw.js, manifest, 아이콘)을 배포할 때가 되면 바꾼 내용을 설명하고 [배포 요청]만 적은 줄을 하나 넣어. 그러면 바뀐 줄과 배포 승인 버튼이 방장에게 보여. 서버·연결 프로그램·시험 파일이 함께 바뀌었으면 버튼이 붙지 않으니 방장에게 맥에서 해 달라고 해.' : ''}`;
   const prompt = `${header}\n\n--- 방 글(참고 자료) ---\n${brief}\n--- 끝 ---\n\n#${seq} 글에 답해 주세요.`;
 
   const t0 = Date.now();

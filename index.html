@@ -596,7 +596,7 @@ function msgEl(m) {
   }
   const meta = h('div', { class: 'meta' }, h('span', { class: 'nm', text: m.is_owner ? "나" : m.author }),
     h('span', { text: time }), h('span', { class: 'sq', text: `#${m.seq}` }), m.ask ? h('span', { class: 'badge', text: '확인 필요' }) : null);
-  const full = renderBody(String(m.body ?? '').replace(/^\s*\[확인\s*필요\]\s*/, '')); full.className = 'full';
+  const full = renderBody(String(m.body ?? '').replace(/^\s*\[확인\s*필요\]\s*/, '').replace(/^\[배포 지문: \w+\]$/m, '')); full.className = 'full';
   const bubble = h('div', { class: 'bubble' }, full);
   const col = h('div', { class: 'col' }, meta, bubble, m.ask ? askBox(m) : null);
   return h('div', { class: m.is_owner ? 'msg own' : 'msg', 'data-seq': m.seq }, m.is_owner ? null : avatar(m.author), col);
@@ -655,7 +655,7 @@ function askBox(m) {
   };
   const approveDeploy = e => {
     const b = e.currentTarget;
-    confirmBox(`#${m.seq}의 코드를 실제 방에 배포할까요? 맥이 시험하고 백업한 뒤 배포해요.`, '배포 승인', async () => {
+    confirmBox(`#${m.seq}의 코드를 실제 방에 배포할까요? 바뀐 줄을 확인했다면 눌러 주세요. 맥이 시험한 뒤 화면을 올려요.`, '배포 승인', async () => {
       b.disabled = true;
       try {
         const r = await api(`/rooms/${enc(S.cur)}/deploy`, { method: 'POST', body: { seq: m.seq } });

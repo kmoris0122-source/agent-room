@@ -1,66 +1,44 @@
 #!/usr/bin/env bash
-# 방장이 방에서 승인한 코드만 배포해요. 다리가 부름: deploy.sh <승인된 코드 사본> <원본 저장소>
-# 시험 → 백업 → 서버 → 화면 순서. 중간에 실패하면 이전 상태로 되돌려요.
+# 방장이 방에서 승인한 화면 파일만 배포해요. 다리가 부름:
+#   deploy.sh <승인된 사본> <원본 저장소> <가지> <비교한 커밋> <파일...>
+# 원본 폴더의 작업 중인 파일은 건드리지 않고, 임시 폴더에서 시험 → 커밋 → 올리기 → 실제 화면 확인을 해요.
 # "배포:"로 시작하는 줄만 방에 올라가요.
-set -Eeuo pipefail
+set -euo pipefail
 
-SRC="$1"
-REPO="$2"
-REF="cwyvuiwfrkelnmpmynzk"
-URL="https://$REF.supabase.co/functions/v1/agent-room"
+SRC="$1" REPO="$2" BRANCH="$3" COMMIT="$4"; shift 4
+PAGES="${PAGES:-https://kmoris0122-source.github.io/agent-room}"
+WAIT="${WAIT:-300}"
 
 say() { echo "배포: $*"; }
-stop() { say "$* 아무것도 바꾸지 않았어요."; exit 1; }
-server() { supabase functions deploy agent-room --project-ref "$REF" --no-verify-jwt --use-api; }
+stop() { say "$* 실제 화면은 바뀌지 않았어요."; exit 1; }
 
-for c in git node supabase curl; do command -v "$c" >/dev/null || stop "맥에 $c 명령이 없어요."; done
-cd "$REPO"
-[ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] || stop "원본 폴더가 git 저장소의 맨 위가 아니에요."
-[ -z "$(git status --porcelain)" ] || stop "원본에 저장하지 않은 변경이 있어요."
+W="$(cd "$(mktemp -d)" && pwd -P)"
+cleanup() { git -C "$REPO" worktree remove --force "$W/site" 2>/dev/null || true; rm -rf "$W"; }
+trap cleanup EXIT
+git -C "$REPO" worktree add --quiet --detach "$W/site" "$COMMIT" || stop "배포할 폴더를 만들지 못했어요."
+for f in "$@"; do cp "$SRC/$f" "$W/site/$f"; done
 
-for f in "$SRC"/supabase/migrations/*; do
-  [ -e "$f" ] || continue
-  cmp -s "$f" "$REPO/supabase/migrations/$(basename "$f")" || stop "데이터베이스 변경이 있어 맥에서 직접 해야 해요."
+# 시험 파일은 이미 배포된 것을 쓰고, AI가 고친 코드는 맥의 다른 파일·명령·인터넷을 못 쓰게 막고 돌림
+mkdir "$W/t"
+NODE="$(command -v node)"
+BOX="(version 1)(allow default)(deny network*)(deny file-write* (subpath \"/\"))(allow file-write* (subpath \"$W/t\") (literal \"/dev/null\"))(deny file-read* (subpath \"/Users\"))(allow file-read* (subpath \"$W\"))"
+(cd "$W/site" && perl -e 'alarm 60; exec @ARGV or exit 1' /usr/bin/env -i TMPDIR="$W/t" /usr/bin/sandbox-exec -p "$BOX" \
+  "$NODE" --permission --allow-fs-read="$W" --allow-fs-write="$W/t" tests/room.test.mjs) || stop "자동 시험을 통과하지 못했어요."
+say "자동 시험 통과"
+
+cd "$W/site"
+git add -- "$@"
+git commit --quiet -m "방에서 승인한 화면 배포" || stop "저장하지 못했어요."
+# 맥 기본 git 로그인은 이 저장소에 쓰기 권한이 없어 gh 로그인을 씀. 그사이 다른 배포가 있었으면 거부됨
+git -c credential.helper= -c credential.helper='!gh auth git-credential' push --quiet origin "HEAD:$BRANCH" || stop "올리지 못했어요."
+say "올림 (되돌릴 때 쓸 이전 번호 ${COMMIT:0:7})"
+
+END=$((SECONDS + WAIT))
+while :; do
+  ok=1
+  for f in "$@"; do curl -fsS --max-time 15 "$PAGES/$f?t=$RANDOM$SECONDS" -o "$W/live" && cmp -s "$W/live" "$f" || { ok=0; break; }; done
+  [ "$ok" = 1 ] && { say "실제 화면 확인함. 새로고침하면 보여요."; exit 0; }
+  [ "$SECONDS" -lt "$END" ] || break
+  sleep 5
 done
-
-(cd "$SRC" && node --test tests/room.test.mjs) || stop "시험을 통과하지 못했어요."
-say "시험 통과"
-
-BEFORE="$(git rev-parse HEAD)"
-TAG="backup-$(date +%Y%m%d-%H%M%S)"
-git tag "$TAG"
-say "백업 $TAG"
-
-TOUCHED=0
-undo() {
-  trap - ERR TERM INT
-  set +e
-  git reset --hard "$BEFORE"
-  if [ "$TOUCHED" = 1 ] && ! server; then
-    say "실패했고 서버를 되돌리지 못했어요. 맥에서 확인해 주세요."
-    exit 1
-  fi
-  say "실패해서 이전 상태로 되돌렸어요. 자세한 내용은 맥의 deploy.log에 있어요."
-  exit 1
-}
-trap undo ERR TERM INT
-
-cp -R "$SRC/." "$REPO/"
-git add -A
-if git diff --cached --quiet; then
-  trap - ERR TERM INT
-  stop "원본과 달라진 게 없어요."
-fi
-git commit -m "방에서 승인한 배포"
-
-TOUCHED=1
-server
-curl -fsS --max-time 20 "$URL" | grep -q "agent-room"
-say "서버 배포 완료"
-
-git push origin HEAD
-trap - ERR TERM INT
-say "화면 올림. 1~2분 뒤 새로고침하면 보여요."
-if ! git diff --quiet "$BEFORE" HEAD -- bridge; then
-  say "맥 다리 변경은 저장만 했어요. 적용하려면 맥에서 bridge/install.sh를 실행해 주세요."
-fi
+say "올렸지만 실제 화면이 바뀐 건 아직 확인하지 못했어요. 잠시 뒤 새로고침해 보세요."
