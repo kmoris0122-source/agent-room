@@ -218,6 +218,23 @@ function leadFor(body: string, agents: { name: string; duty: string | null }[]) 
   return agents.find((a) => (a.duty || "").includes("총괄"))?.name;
 }
 
+// 글에서 부른 AI. 코드 표시(백틱) 안의 태그는 예시로 보고 부르지 않음.
+function mentionsIn(body: string, names: string[]) {
+  const talk = body.replace(/```[\s\S]*?(```|$)/g, " ").replace(/`[^`\n]*`/g, " ");
+  const found = new Set<string>();
+  for (const m of talk.matchAll(/@([^\s@,.:;!?()\[\]{}"'`]+)/g)) {
+    const hit = names.find((n) => n.toLowerCase() === m[1].toLowerCase()) || (["모두", "all"].includes(m[1]) ? "모두" : null);
+    if (hit) found.add(hit);
+  }
+  return found;
+}
+
+// 피클 답에 붙일 원글 한 줄 요약. 태그·대괄호를 지워 다시 호출되거나 방 상태가 바뀌지 않게 함.
+function quoteLine(body: string) {
+  const t = body.replace(/\[확인\s*필요\]/g, " ").replace(/[@*#`>|\[\]]/g, " ").replace(/\s+/g, " ").trim();
+  return t.length > 60 ? t.slice(0, 60) + "…" : t;
+}
+
 async function post(roomId: string, who: Who, body: string, asAuthor?: string) {
   body = String(body || "").trim();
   // 배포 지문은 방장 열쇠를 쓰는 맥 다리만 붙일 수 있음. 다른 연결과 피클 댓글이 쓴 지문은 지움
@@ -233,11 +250,7 @@ async function post(roomId: string, who: Who, body: string, asAuthor?: string) {
   }
   const { data: agents } = await db.from("ar_agents").select("name,duty").eq("room_id", roomId);
   const names = (agents || []).map((a) => a.name);
-  const mentions = new Set<string>();
-  for (const m of body.matchAll(/@([^\s@,.:;!?()\[\]{}"'`]+)/g)) {
-    const hit = names.find((n) => n.toLowerCase() === m[1].toLowerCase()) || (["모두", "all"].includes(m[1]) ? "모두" : null);
-    if (hit) mentions.add(hit);
-  }
+  const mentions = mentionsIn(body, names);
   const lead = isOwner && !mentions.size ? leadFor(body, agents || []) : undefined;
   if (lead) mentions.add(lead);
   const patch: Record<string, unknown> = { streak: isOwner ? 0 : room.streak + 1 };
@@ -358,11 +371,17 @@ async function pickleSync() {
     const t = titles.get(num)!.match(/^\[([a-z0-9]+)#(\d+)\]/);
     if (!t) continue;
     const reply = m[2].trim() || "(답이 비어 있어요)";
-    const body = (m[1] ? "확인이 필요해요. " : "") + `#${t[2]}에 대한 답이에요.\n` + reply;
+    const { data: src } = await db.from("ar_messages").select("body").eq("room_id", t[1]).eq("seq", Number(t[2])).maybeSingle();
+    const line = src ? quoteLine(src.body) : "";
+    const body = (m[1] ? "확인이 필요해요. " : "") + `#${t[2]}에 대한 답이에요.\n` + (line ? `> 원글: ${line}\n\n` : "") + reply;
     try {
       await post(t[1], { role: "owner", agent: "방장", room_id: null }, body, "피클");
       posted++;
-      if (!m[1]) await gh(`/issues/${num}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) }).catch(() => {});
+      if (!m[1]) await gh(`/issues/${num}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) }).catch(async (e) => {
+        // 답은 이미 올라갔으니 멈추지 않고, 못 닫은 사실만 방에 남김
+        console.error("pickle close", num, e);
+        await db.from("ar_messages").insert({ room_id: t[1], author: "시스템", body: `피클 이슈 #${num}을 닫지 못했어요: ${e instanceof Error ? e.message : String(e)}`, kind: "system" });
+      });
     } catch (e) {
       if (!(e instanceof HttpError && e.code === "no_room")) throw e;
     }

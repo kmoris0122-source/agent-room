@@ -7,11 +7,14 @@ import { stripTypeScriptTypes } from 'node:module';
 
 const read = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const pure = read('../index.html').match(/\/\* pure:start[^\n]*\n([\s\S]*?)\/\* pure:end \*\//)[1];
-const { pendingAsks, activeClaims, boardRows } = new Function(pure + 'return { pendingAsks, activeClaims, boardRows };')();
+const { pendingAsks, activeClaims, boardRows, quoteAt } = new Function(pure + 'return { pendingAsks, activeClaims, boardRows, quoteAt };')();
 const ASK = new Function('return ' + read('../supabase/functions/agent-room/index.ts').match(/^const ASK = (.*);$/m)[1])();
 const claimedBy = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function claimedBy[\s\S]*?^}/m)[0]) + 'return claimedBy;')();
 
 const leadFor = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function leadFor[\s\S]*?^}/m)[0]) + 'return leadFor;')();
+
+const mentionsIn = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function mentionsIn[\s\S]*?^}/m)[0]) + 'return mentionsIn;')();
+const quoteLine = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function quoteLine[\s\S]*?^}/m)[0]) + 'return quoteLine;')();
 
 const DEPLOY = new Function('return ' + read('../supabase/functions/agent-room/index.ts').match(/^const DEPLOY = (.*);$/m)[1])();
 const liveDeploy = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function liveDeploy[\s\S]*?^}/m)[0]) + 'return liveDeploy;')();
@@ -45,6 +48,22 @@ test('태그 없는 방장 글은 총괄에게', () => {
   assert.equal(leadFor('이거 해 줘', agents), '클로드');
   assert.equal(leadFor('#43 확인했어요.', agents), undefined);
   assert.equal(leadFor('이거 해 줘', agents.slice(0, 1)), undefined);
+});
+test('호출: 백틱 안의 예시 태그는 부르지 않음', () => {
+  const names = ['클로드', '제미나이', '피클'], on = s => [...mentionsIn(s, names)];
+  assert.deepEqual(on('@클로드 봐 줘. `@피클`은 예시'), ['클로드']);
+  assert.deepEqual(on('예시 `@모두`\n```\n@제미나이\n```'), []);
+  assert.deepEqual(on('`코드` @모두 `코드`'), ['모두']);
+});
+test('원글 요약: 다시 호출하거나 확인 필요로 잡히지 않음', () => {
+  const line = quoteLine('[확인 필요] @클로드 **배포**할까요?\n[상태: 멈춤]');
+  assert.equal(line, '클로드 배포 할까요? 상태: 멈춤');
+  assert.ok(!ASK.test(`> 원글: ${quoteLine('방장님이 해 주실 것')}`));
+  assert.equal(quoteLine('가'.repeat(80)).length, 61);
+});
+test('인용: 이어진 줄을 묶고 > 표시를 뗌', () => {
+  assert.deepEqual(quoteAt(['> 하나', '> 1. 둘', '', '끝'], 0), { text: '하나\n1. 둘', end: 2 });
+  assert.equal(quoteAt(['글'], 0), null);
 });
 test('AI별 현황', () => {
   const agents = ['클로드', '제미나이', '피클'].map(name => ({ name }));
