@@ -213,9 +213,9 @@ async function post(roomId: string, who: Who, body: string, asAuthor?: string) {
   }
   if (author !== "피클" && (mentions.has("피클") || (mentions.has("모두") && names.includes("피클")))) {
     try {
-      await pickleCall({ action: "add", id: `${roomId}:${data.seq}`, room: room.title, task: `[${author}] ${body}` });
-      await db.from("ar_claims").insert({ room_id: roomId, task_ref_seq: data.seq, agent: "피클", status_text: "우편함에 넣음" });
-      await db.from("ar_messages").insert({ room_id: roomId, author: "피클", body: `#${data.seq} 맡음: 우편함에 넣었어요(보통 5분 안에 답)`, kind: "claim" });
+      const num = await pickleAdd(roomId, room.title, data.seq, author, body);
+      await db.from("ar_claims").insert({ room_id: roomId, task_ref_seq: data.seq, agent: "피클", status_text: `우편함 #${num}` });
+      await db.from("ar_messages").insert({ room_id: roomId, author: "피클", body: `#${data.seq} 맡음: 우편함 이슈 #${num}에 넣었어요(피클이 확인할 때 답해요)`, kind: "claim" });
     } catch (e) {
       await db.from("ar_messages").insert({ room_id: roomId, author: "시스템", body: "피클에게 전하지 못했어요: " + (e instanceof Error ? e.message : String(e)), kind: "system" });
     }
@@ -235,38 +235,63 @@ async function claim(roomId: string, who: Who, seq: number, status_text: string,
 }
 
 
-// ---------- 피클 우편함(구글 시트 Apps Script) ----------
+// ---------- 피클 우편함(GitHub 비공개 저장소 이슈) ----------
+// @피클 → 이슈 "[방id#seq] 방이름: 첫 줄". 피클은 "피클:" 또는 "피클(확인 필요):"로 시작하는 댓글로 답함.
 async function setting(key: string) {
   const { data } = await db.from("ar_settings").select("value").eq("key", key).maybeSingle();
   return data?.value || "";
 }
-async function pickleCall(body: Record<string, unknown>) {
-  const url = await setting("pickle_url"), token = await setting("pickle_token");
-  if (!url || !token) throw new HttpError(400, "pickle_off", "피클 우편함이 아직 연결되지 않았어요");
+async function setSetting(key: string, value: string) {
+  await db.from("ar_settings").upsert({ key, value, updated_at: new Date().toISOString() });
+}
+async function gh(path: string, init: RequestInit = {}, repoArg?: string, tokenArg?: string) {
+  const repo = repoArg || await setting("gh_repo"), token = tokenArg || await setting("gh_token");
+  if (!repo || !token) throw new HttpError(400, "pickle_off", "피클 우편함이 아직 연결되지 않았어요");
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, token }), redirect: "follow", signal: ctl.signal });
+    const r = await fetch(`https://api.github.com/repos/${repo}${path}`, { ...init, signal: ctl.signal, headers: {
+      Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "agent-room", "Content-Type": "application/json" } });
     const d = await r.json().catch(() => ({}));
-    if (!d.ok) throw new HttpError(502, "pickle_fail", "피클 우편함 응답이 이상해요: " + (d.error || r.status));
+    if (!r.ok) throw new HttpError(502, "pickle_fail", `GitHub ${r.status}: ${d.message || ""}`.trim());
     return d;
   } finally { clearTimeout(t); }
 }
+async function pickleAdd(roomId: string, roomTitle: string, seq: number, author: string, body: string) {
+  const first = body.replace(/\s+/g, " ").trim().slice(0, 60);
+  const text = `**${author}**님이 협업방 "${roomTitle}"에서 피클에게 부탁했어요.\n\n> ${body.replace(/\n/g, "\n> ")}\n\n---\n` +
+    `답은 이 이슈에 \`피클:\`로 시작하는 댓글로 남겨 주세요. 준석 님 확인이 필요하면 \`피클(확인 필요):\`로 시작해 주세요.\n` +
+    `결제·전화·예약·외부로 보내는 일은 준석 님께 먼저 물어본 뒤에만 해 주세요.`;
+  const d = await gh("/issues", { method: "POST", body: JSON.stringify({ title: `[${roomId}#${seq}] ${roomTitle}: ${first}`, body: text }) });
+  return d.number as number;
+}
 async function pickleSync() {
-  const d = await pickleCall({ action: "done" });
-  const posted: string[] = [];
-  for (const it of d.items || []) {
-    const [roomId, seq] = String(it.id).split(":");
-    const reply = String(it.reply || "").trim() || "(답이 비어 있어요)";
-    const body = (it.status === "확인 필요" ? "확인이 필요해요. " : "") + `#${seq}에 대한 답이에요.\n` + reply;
+  const since = (await setting("gh_since")) || new Date(Date.now() - 86400000).toISOString();
+  const lastId = Number(await setting("gh_last_id")) || 0;
+  const list = await gh(`/issues/comments?since=${encodeURIComponent(since)}&sort=created&direction=asc&per_page=100`);
+  let posted = 0, maxId = lastId, maxAt = since;
+  const titles = new Map<string, string>();
+  for (const c of list as Array<Record<string, any>>) {
+    if (c.id <= lastId) continue;
+    if (c.id > maxId) { maxId = c.id; maxAt = c.created_at; }
+    const m = String(c.body || "").trim().match(/^피클\s*(\(확인\s*필요\))?\s*[:：]\s*([\s\S]*)$/);
+    if (!m) continue;
+    const num = String(c.issue_url).split("/").pop()!;
+    if (!titles.has(num)) titles.set(num, (await gh(`/issues/${num}`)).title || "");
+    const t = titles.get(num)!.match(/^\[([a-z0-9]+)#(\d+)\]/);
+    if (!t) continue;
+    const reply = m[2].trim() || "(답이 비어 있어요)";
+    const body = (m[1] ? "확인이 필요해요. " : "") + `#${t[2]}에 대한 답이에요.\n` + reply;
     try {
-      await post(roomId, { role: "owner", agent: "방장", room_id: null }, body, "피클");
-      posted.push(it.id);
+      await post(t[1], { role: "owner", agent: "방장", room_id: null }, body, "피클");
+      posted++;
+      if (!m[1]) await gh(`/issues/${num}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) }).catch(() => {});
     } catch (e) {
-      if (e instanceof HttpError && e.code === "no_room") posted.push(it.id); // 방이 없어지면 버림
+      if (!(e instanceof HttpError && e.code === "no_room")) throw e;
     }
   }
-  if (posted.length) await pickleCall({ action: "mark", ids: posted });
-  return { posted: posted.length };
+  if (maxId > lastId) { await setSetting("gh_last_id", String(maxId)); await setSetting("gh_since", maxAt); }
+  return { posted };
 }
 
 // ---------- MCP ----------
@@ -368,11 +393,18 @@ Deno.serve(async (req) => {
     if (p[0] === "pickle" && p[1] === "config" && req.method === "POST") {
       if (who.agent !== "방장") throw new HttpError(403, "owner_key_only", "방장 열쇠로만 바꿀 수 있어요");
       const b = await req.json().catch(() => ({}));
-      const u = String(b.url || "");
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)) throw new HttpError(400, "bad_url", "Apps Script 웹 앱 주소(.../exec)가 아니에요");
-      await db.from("ar_settings").upsert({ key: "pickle_url", value: u });
-      if (b.token) await db.from("ar_settings").upsert({ key: "pickle_token", value: String(b.token) });
-      return json({ ok: true, ping: await pickleCall({ action: "ping" }).then(() => true).catch((e) => String(e.message || e)) });
+      const repo = String(b.repo || "").trim(), token = String(b.token || "").trim();
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new HttpError(400, "bad_repo", "저장소는 '계정/이름' 모양으로 적어 주세요");
+      if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(token)) throw new HttpError(400, "bad_token", "GitHub 토큰 모양이 아니에요");
+      const info = await gh("", {}, repo, token);
+      if (!info.private) throw new HttpError(400, "public_repo", "공개 저장소예요. 비공개 저장소로 해 주세요");
+      await setSetting("gh_repo", repo); await setSetting("gh_token", token);
+      await setSetting("gh_since", new Date().toISOString()); await setSetting("gh_last_id", "0");
+      return json({ ok: true, repo, has_issues: !!info.has_issues });
+    }
+    if (p[0] === "pickle" && p[1] === "status" && req.method === "GET") {
+      ownerOnly(who);
+      return json({ repo: await setting("gh_repo"), connected: !!(await setting("gh_token")), since: await setting("gh_since") });
     }
     if (p[0] !== "rooms") throw new HttpError(404, "not_found");
     const body = ["POST", "PATCH"].includes(req.method) ? await req.json().catch(() => ({})) : {};
