@@ -14,6 +14,8 @@ if [ "$NODE_MAJOR" -lt 18 ]; then echo "node 18 이상이 필요해요 (지금 $
 
 mkdir -p "$BASE/work" "$HOME/Library/LaunchAgents"
 cp "$SRC/bridge.mjs" "$BASE/bridge.mjs"
+cp "$SRC/deploy.mjs" "$BASE/deploy.mjs"
+cp "$SRC/deploy.sh" "$BASE/deploy.sh"
 cp "$SRC/config.example.json" "$BASE/config.example.json"
 if [ ! -f "$BASE/config.json" ]; then
   cp "$SRC/config.example.json" "$BASE/config.json"

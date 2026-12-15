@@ -2,6 +2,12 @@
   "api": "https://cwyvuiwfrkelnmpmynzk.supabase.co/functions/v1/agent-room",
   "pollSec": 5,
   "workdir": "~/Claude/agent-room/work",
+  "deploy": {
+    "enabled": false,
+    "agent": "클로드",
+    "dir": "~/Claude/agent-room/work/room-code",
+    "repo": "원본 저장소 폴더 경로"
+  },
   "agents": [
     {
       "name": "클로드",

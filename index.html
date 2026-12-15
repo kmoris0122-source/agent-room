@@ -135,7 +135,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .tbl th,.tbl td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;min-width:72px}
 .tbl th{background:var(--panel2)}
 .bubble hr{border:0;border-top:1px solid var(--line);margin:8px 0}
-.work{font-size:13px;color:var(--sub);margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work,.bline{width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bline b{color:var(--text)}
 
 .composer{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 .composer-in{max-width:860px;margin:0 auto;position:relative}
@@ -487,7 +488,7 @@ function renderMain() {
     return;
   }
   const ta = h('textarea', {
-    id: 'ta', rows: '1', placeholder: '메시지 (@로 AI 부르기)', 'aria-label': '메시지',
+    id: 'ta', rows: '1', placeholder: '메시지 (@ 없이 쓰면 총괄이 나눠요)', 'aria-label': '메시지',
     oninput: onInput, onkeydown: onKey, onclick: onInput, onkeyup: e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) onInput(); }
   });
   body.append(
@@ -504,7 +505,7 @@ function renderMain() {
       h('div', { class: 'msgs', id: 'msgs', onscroll: onScroll, role: 'log', 'aria-live': 'polite', 'aria-label': '대화' }, h('div', { class: 'msgs-in', id: 'msgsIn' })),
       h('button', { class: 'btn primary newbtn', id: 'newBtn', hidden: true, onclick: () => scrollBottom(true), text: '새 글 ↓' })),
     h('div', { class: 'composer' }, h('div', { class: 'composer-in' },
-      h('div', { class: 'work', id: 'work', role: 'status', hidden: true }),
+      h('button', { class: 'work', id: 'work', type: 'button', hidden: true, onclick: openBoard }),
       h('div', { id: 'banner' }),
       h('div', { class: 'picker', id: 'picker', role: 'listbox', 'aria-label': '멘션', hidden: true }),
       h('div', { class: 'row' }, ta, h('button', { class: 'btn primary', id: 'sendBtn', onclick: send, text: '보내기' })),
@@ -635,6 +636,16 @@ function activeClaims(msgs, now) {
   }
   return open.filter(c => now - c.at < (c.mail ? 86400000 : 900000));
 }
+// AI별 현황: 하는 일, 방장 확인을 기다리는 글, 최근에 올린 글(새것부터 3개)
+function boardRows(msgs, agents, now) {
+  const active = activeClaims(msgs, now), asks = pendingAsks(msgs);
+  return agents.map(a => {
+    const doing = active.filter(c => c.agent === a.name), wait = asks.filter(m => m.author === a.name);
+    const recent = msgs.filter(m => m.kind === 'msg' && m.author === a.name).slice(-3).reverse();
+    const state = doing.some(c => !c.mail) ? '답하는 중' : wait.length ? '확인 대기' : doing.length ? '우편함 대기' : '쉬는 중';
+    return { name: a.name, duty: a.duty || '', state, doing, wait, recent };
+  });
+}
 /* pure:end */
 function askBox(m) {
   const reply = word => async e => {
@@ -642,8 +653,21 @@ function askBox(m) {
     await say(`@${m.author} #${m.seq} ${word}`);
     bs.forEach(b => { b.disabled = false; });
   };
+  const approveDeploy = e => {
+    const b = e.currentTarget;
+    confirmBox(`#${m.seq}의 코드를 실제 방에 배포할까요? 맥이 시험하고 백업한 뒤 배포해요.`, '배포 승인', async () => {
+      b.disabled = true;
+      try {
+        const r = await api(`/rooms/${enc(S.cur)}/deploy`, { method: 'POST', body: { seq: m.seq } });
+        toast(r.ok ? '승인했어요. 맥이 켜져 있으면 곧 시작해요.' : '승인하지 못했어요. 다시 해 주세요.');
+        if (r.ok) await pollRoom();
+      } catch (err) { if (!(err instanceof AuthError)) toast('연결이 끊겨 승인하지 못했어요.'); }
+      b.disabled = false;
+    });
+  };
   return h('div', { class: 'askbox' },
-    h('button', { class: 'btn primary', type: 'button', onclick: reply('승인할게요.'), text: '승인' }),
+    m.deploy ? h('button', { class: 'btn primary', type: 'button', onclick: approveDeploy, text: '배포 승인' })
+      : h('button', { class: 'btn primary', type: 'button', onclick: reply('승인할게요.'), text: '승인' }),
     h('button', { class: 'btn', type: 'button', onclick: reply('보류할게요.'), text: '보류' }),
     h('button', { class: 'btn', type: 'button', text: '답 쓰기', onclick: () => {
       const ta = $('#ta'), head = `@${m.author} #${m.seq} `;
@@ -656,8 +680,22 @@ function updateWaiting() {
   const asks = pendingAsks(S.msgs), open = new Set(asks.map(m => String(m.seq)));
   document.querySelectorAll('.msg[data-seq]').forEach(e => e.classList.toggle('asking', open.has(e.dataset.seq)));
   const b = $('#waitBtn'); b.hidden = !asks.length; b.textContent = `확인 대기 ${asks.length}`;
-  const w = $('#work'), text = activeClaims(S.msgs, Date.now()).map(c => `${c.agent}: #${c.ref} ${c.mail ? '우편함에서 기다리는 중' : '답하는 중'}`).join(' · ');
+  const w = $('#work'), rows = boardRows(S.msgs, S.ctx?.agents || [], Date.now());
+  const text = rows.length ? '현황 › ' + rows.map(r => `${r.name} ${r.state}`).join(' · ') : '';
   w.hidden = !text; if (w.textContent !== text) w.textContent = text;
+}
+function openBoard() {
+  const now = Date.now(), box = h('div', { class: 'asks' });
+  const m = openModal('AI별 현황', box);
+  const line = (label, seq, text) => h('button', { class: 'bline', type: 'button', onclick: () => { m.close(); jumpTo(seq); } }, h('b', { text: label }), ` #${seq} ${text}`);
+  const brief = b => { const t = String(b).replace(/\[확인\s*필요\]|[*#`>]/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  for (const r of boardRows(S.msgs, S.ctx?.agents || [], now)) {
+    box.append(h('div', {},
+      h('div', { class: 'meta' }, h('span', { class: 'nm', text: r.name }), h('span', { text: r.duty }), h('span', { class: 'chip', text: r.state })),
+      r.doing.map(c => line(c.mail ? '우편함' : '진행', c.ref, `글 처리 중 · ${Math.max(0, Math.floor((now - c.at) / 60000))}분째`)),
+      r.wait.map(a => line('확인 대기', a.seq, brief(a.body))),
+      r.recent.filter(a => !r.wait.includes(a)).map(a => line('올린 글', a.seq, brief(a.body)))));
+  }
 }
 function openAsks() {
   const box = h('div', { class: 'asks' });
