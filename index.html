@@ -6,6 +6,15 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>AI 협업방</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI 협업방">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 :root{
@@ -65,6 +74,7 @@ textarea.input{resize:vertical;min-height:84px}
 .fold summary{cursor:pointer;color:var(--sub);font-size:13px;padding:10px 8px;min-height:44px;display:flex;align-items:center}
 .side-foot{padding:10px 12px;border-top:1px solid var(--line);padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 .side-foot .btn{width:100%}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .empty-list{color:var(--sub);padding:12px;font-size:14px}
 
 .main{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
@@ -166,13 +176,32 @@ textarea.input{resize:vertical;min-height:84px}
   .modal{border-radius:18px}
   .head .acts .lbl-long{display:none}
 }
+/* 시작 화면: 설치 앱으로 열 때 남색 바탕에 아이콘 */
+#splash{position:fixed;inset:0;z-index:999;background:#16233f;display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
+#splash img{width:96px;height:96px;border-radius:22%}
+#splash.out{opacity:0;pointer-events:none}
+@media (prefers-reduced-motion: reduce){#splash{transition:none}}
+.av.icon{background:#1b2740;padding:3px}
+.av.icon svg{width:100%;height:100%;display:block}
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><img src="icon-180.png" alt=""></div>
 <div id="root"></div>
 <script>
 (() => {
 'use strict';
+const splash = document.getElementById('splash');
+if (!(matchMedia('(display-mode: standalone)').matches || navigator.standalone)) splash.remove();
+else setTimeout(() => { splash.classList.add('out'); setTimeout(() => splash.remove(), 400); }, 450);
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', ev => {
+    if (ev.data?.type !== 'room-update' || document.getElementById('upd')) return;
+    const b = document.createElement('button'); b.id = 'upd'; b.className = 'toast'; b.textContent = '새 버전이 있어요 · 눌러서 새로 고침';
+    b.style.cursor = 'pointer'; b.onclick = () => location.reload(); document.body.append(b);
+  });
+}
 
 /* ---------- config ---------- */
 const DEFAULT_API = 'https://cwyvuiwfrkelnmpmynzk.supabase.co/functions/v1/agent-room';
@@ -215,8 +244,32 @@ const fmtTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour:
 const fmtDay = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' });
 const dayKey = d => d.toLocaleDateString('sv', { timeZone: 'Asia/Seoul' });
 function hue(name) { let x = 0; for (const c of String(name)) x = (x * 31 + c.codePointAt(0)) >>> 0; return x % 360; }
+/* 프로필 그림: 각자를 상징하는 그림(앱 아이콘과 같은 색). 모르는 이름은 첫 글자 */
+const ICONS = (() => {
+  const rays = n => Array.from({ length: n }, (_, i) => { const a = i * Math.PI * 2 / n, l = i % 2 ? 18 : 25;
+    return `<path d="M32 32 L${(32 + Math.cos(a - .2) * 8).toFixed(1)} ${(32 + Math.sin(a - .2) * 8).toFixed(1)} L${(32 + Math.cos(a) * l).toFixed(1)} ${(32 + Math.sin(a) * l).toFixed(1)} L${(32 + Math.cos(a + .2) * 8).toFixed(1)} ${(32 + Math.sin(a + .2) * 8).toFixed(1)}Z"/>`; }).join('');
+  const svg = b => `<svg viewBox="5 5 54 54" xmlns="http://www.w3.org/2000/svg">${b}</svg>`;
+  return {
+    // 클로드: 사방으로 뻗는 빛살 — 생각을 넓게 펼치는 총괄
+    claude: svg(`<g fill="#E8955A">${rays(12)}</g><circle cx="32" cy="32" r="5" fill="#E8955A"/>`),
+    // 제미나이: 네 갈래 반짝임 둘 — 찾아내는 리서치
+    gemini: svg(`<path fill="#5B9BFF" d="M30 8C31.5 21 35 26.5 50 30 35 33.5 31.5 39 30 52 28.5 39 25 33.5 10 30 25 26.5 28.5 21 30 8Z"/><path fill="#9CC2FF" d="M49 40c.6 4 1.8 5.4 6 6-4.2.6-5.4 2-6 6-.6-4-1.8-5.4-6-6 4.2-.6 5.4-2 6-6Z"/>`),
+    // 피클: 오이 피클 — 밖으로 나가 처리하는 실무
+    pickle: svg(`<g transform="rotate(-35 32 32)"><rect x="14" y="21" width="36" height="22" rx="11" fill="#5FC08A"/><g fill="#2f7d55"><circle cx="22" cy="28" r="1.8"/><circle cx="30" cy="35" r="1.8"/><circle cx="38" cy="27" r="1.8"/><circle cx="43" cy="35" r="1.8"/></g><path d="M18 26c3-2 7-2.5 10-2" stroke="#c9f0d8" stroke-width="2" fill="none" stroke-linecap="round"/></g>`),
+    // 나(준석): 침 한 대 — 한의사, 셋을 이끄는 사람
+    me: svg(`<g transform="rotate(35 32 32)"><rect x="29" y="8" width="6" height="18" rx="2" fill="#F3EFE7"/><path d="M29 12h6M29 16h6M29 20h6" stroke="#1b2740" stroke-width="1.4"/><circle cx="32" cy="7" r="3" fill="#F3EFE7"/><path d="M32 26 L32 56" stroke="#F3EFE7" stroke-width="2" stroke-linecap="round"/></g>`),
+  };
+})();
+function iconKey(s) {
+  if (s === '나' || s === '방장') return 'me';
+  if (/클로드|claude/i.test(s)) return 'claude';
+  if (/제미나이|gemini/i.test(s)) return 'gemini';
+  if (/피클|pickle/i.test(s)) return 'pickle';
+  return '';
+}
 function avatar(name) {
-  const s = String(name || '?').trim();
+  const s = String(name || '?').trim(), k = iconKey(s);
+  if (k) { const d = h('div', { class: 'av icon', 'aria-hidden': 'true' }); d.innerHTML = ICONS[k]; return d; }
   return h('div', { class: 'av', 'aria-hidden': 'true', style: `background:hsl(${hue(s)} 45% 38%)`, text: [...s][0] || '?' });
 }
 function ago(iso) {
@@ -665,6 +718,9 @@ function openSettings() {
   drawer(false);
   const m = openModal('설정', h('div', {},
     h('div', { class: 'field' }, h('span', { class: 'lbl', text: '서버 주소' }), h('code', { class: 'hint', style: 'overflow-wrap:anywhere', text: API })),
+    h('div', { class: 'field' }, h('span', { class: 'lbl', text: '피클 우편함' }),
+      h('span', { class: 'hint', text: '@피클을 부르면 GitHub 비공개 저장소 이슈로 전하고, 피클 댓글을 5분마다 방으로 옮겨요.' }),
+      h('div', {}, h('a', { class: 'btn', href: 'pickle.html', text: '우편함 연결 보기' }))),
     h('div', { class: 'field' }, h('span', { class: 'lbl', text: '방장 열쇠' }),
       h('span', { class: 'hint', text: '이 기기에 저장돼 있어요. 지우면 다시 입력해야 해요.' }),
       h('div', {}, h('button', { class: 'btn danger', text: '열쇠 지우기', onclick: () => confirmBox('이 기기에서 방장 열쇠를 지울까요?', '지우기', () => { m.close(); logout(); }) })))));
