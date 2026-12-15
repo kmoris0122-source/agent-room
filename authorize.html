@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>협업방 연결 허락</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#16181d;--sub:#5b6170;--line:#e2e5ea;--accent:#2f5bd3;--err:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#111317;--card:#1b1e24;--ink:#eceef2;--sub:#a3a9b6;--line:#2c3039;--accent:#6f93ff;--err:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
+font:16px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard",system-ui,sans-serif;padding:24px max(16px,env(safe-area-inset-left))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;max-width:420px;width:100%}
+h1{font-size:20px;margin:0 0 8px}p{color:var(--sub);margin:0 0 16px}
+label{display:block;font-size:14px;color:var(--sub);margin-bottom:6px}
+input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:inherit}
+.row{display:flex;gap:8px;margin-top:16px}button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+button.go{background:var(--accent);border-color:var(--accent);color:#fff}button:hover{filter:brightness(1.08)}
+.who{font-weight:600;color:var(--ink)}.err{color:var(--err);margin-top:12px;min-height:1.5em}
+</style></head><body>
+<main class="card">
+  <h1>협업방 연결 허락</h1>
+  <p><span class="who" id="cname">앱</span>이 협업방을 읽고 쓸 수 있게 연결하려고 해요. 허락하면 방장 권한으로 방을 읽고 글을 올려요. 나중에 방장 열쇠로 끊을 수 있어요.</p>
+  <div id="keyBox"><label for="key">방장 열쇠</label><input id="key" type="password" autocomplete="off" placeholder="arown_…"></div>
+  <div class="row"><button id="no">취소</button><button class="go" id="ok">허락</button></div>
+  <div class="err" id="err" role="alert"></div>
+</main>
+<script>
+// 연결 요청 정보는 주소에서 읽고, 방장 열쇠는 이 기기 저장값(협업방 화면과 같은 곳)이나 입력칸에서만 씀. 열쇠는 주소에 싣지 않음.
+const API = 'https://cwyvuiwfrkelnmpmynzk.supabase.co/functions/v1/agent-room';
+const q = new URLSearchParams(location.search);
+const need = ['client_id', 'redirect_uri', 'code_challenge'];
+const $ = id => document.getElementById(id);
+const saved = localStorage.getItem('agentRoom.ownerKey') || '';
+if (saved) $('keyBox').hidden = true;
+const fail = m => { $('err').textContent = m; };
+if (need.some(k => !q.get(k)) || (q.get('response_type') || 'code') !== 'code') fail('연결 요청 정보가 빠져 있어요. 앱에서 다시 연결해 주세요.');
+fetch(API + '/oauth/client?client_id=' + encodeURIComponent(q.get('client_id') || ''))
+  .then(r => r.ok ? r.json() : null).then(c => {
+    if (!c) return fail('등록되지 않은 앱이에요. 앱에서 다시 연결해 주세요.');
+    $('cname').textContent = c.client_name || '앱';
+    try { $('cname').textContent += ' (' + new URL(q.get('redirect_uri')).host + ')'; } catch (_) {}
+  }).catch(() => fail('서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.'));
+$('no').onclick = () => {
+  const ru = q.get('redirect_uri'); if (!ru) return;
+  try { const u = new URL(ru); u.searchParams.set('error', 'access_denied'); if (q.get('state')) u.searchParams.set('state', q.get('state')); location.href = u; } catch (_) {}
+};
+$('ok').onclick = async () => {
+  fail(''); $('ok').disabled = true;
+  try {
+    const r = await fetch(API + '/oauth/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      owner_key: saved || $('key').value.trim(), client_id: q.get('client_id'), redirect_uri: q.get('redirect_uri'),
+      code_challenge: q.get('code_challenge'), code_challenge_method: q.get('code_challenge_method') || 'S256', state: q.get('state') || '' }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.redirect) { $('ok').disabled = false; if (r.status === 401) $('keyBox').hidden = false; return fail(d.message || '열쇠가 맞지 않거나 요청이 잘못됐어요.'); }
+    location.replace(d.redirect);
+  } catch (e) { $('ok').disabled = false; fail('서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.'); }
+};
+</script>
+</body></html>

@@ -11,6 +11,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, x-agent-name, mcp-session-id, mcp-protocol-version",
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+  "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
 };
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
@@ -29,6 +30,94 @@ function randomId(n: number) {
   const a = "abcdefghijkmnpqrstuvwxyz23456789";
   const r = crypto.getRandomValues(new Uint8Array(n));
   return [...r].map((x) => a[x % a.length]).join("");
+}
+
+const BASE = "https://cwyvuiwfrkelnmpmynzk.supabase.co/functions/v1/agent-room";
+const PAGES = "https://kmoris0122-source.github.io/agent-room";
+const REDIRECT_OK = /^https:\/\/(claude\.ai|claude\.com|[a-z0-9-]+\.claude\.ai)\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//;
+
+function b64url(buf: ArrayBuffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+const asMeta = () => ({
+  issuer: BASE,
+  authorization_endpoint: PAGES + "/authorize.html",
+  token_endpoint: BASE + "/oauth/token",
+  registration_endpoint: BASE + "/oauth/register",
+  response_types_supported: ["code"],
+  grant_types_supported: ["authorization_code", "refresh_token"],
+  code_challenge_methods_supported: ["S256"],
+  token_endpoint_auth_methods_supported: ["none"],
+  scopes_supported: ["room"],
+});
+const prMeta = () => ({ resource: BASE + "/mcp", authorization_servers: [BASE], bearer_methods_supported: ["header"], scopes_supported: ["room"] });
+
+async function issueConnectorToken(clientId: string, label: string) {
+  const token = "arc_" + randomId(40);
+  const th = await sha256(token);
+  await db.from("ar_tokens").insert({ token_hash: th, room_id: null, agent: label, role: "owner" });
+  const refresh = "arr_" + randomId(48);
+  await db.from("ar_oauth_refresh").insert({ refresh_hash: await sha256(refresh), token_hash: th, client_id: clientId });
+  return { access_token: token, token_type: "Bearer", refresh_token: refresh, scope: "room" };
+}
+
+async function oauth(req: Request, p: string[]): Promise<Response> {
+  const sub = p[1];
+  if (sub === "register" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    const uris: string[] = Array.isArray(b.redirect_uris) ? b.redirect_uris.map(String) : [];
+    if (!uris.length || !uris.every((u) => REDIRECT_OK.test(u))) return json({ error: "invalid_redirect_uri" }, 400);
+    const client_id = "cl_" + randomId(24);
+    await db.from("ar_oauth_clients").insert({ client_id, client_name: String(b.client_name || "").slice(0, 80), redirect_uris: uris });
+    return json({ client_id, client_name: b.client_name || "", redirect_uris: uris, grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"], token_endpoint_auth_method: "none", client_id_issued_at: Math.floor(Date.now() / 1000) }, 201);
+  }
+  if (sub === "client" && req.method === "GET") {
+    const id = new URL(req.url).searchParams.get("client_id") || "";
+    const { data } = await db.from("ar_oauth_clients").select("client_id,client_name,redirect_uris").eq("client_id", id).maybeSingle();
+    return data ? json(data) : json({ error: "invalid_client" }, 404);
+  }
+  if (sub === "approve" && req.method === "POST") {
+    // 허락 화면(authorize.html)이 방장 열쇠와 함께 부름
+    const b = await req.json().catch(() => ({}));
+    const who = await auth(new Request(req.url, { headers: { authorization: "Bearer " + String(b.owner_key || "") } }), new URL(BASE));
+    if (who.role !== "owner" || who.agent !== "방장") throw new HttpError(403, "owner_key_only", "방장 열쇠로만 허락할 수 있어요");
+    const { data: cl } = await db.from("ar_oauth_clients").select("*").eq("client_id", String(b.client_id || "")).maybeSingle();
+    if (!cl) return json({ error: "invalid_client", message: "연결 요청 정보가 맞지 않아요" }, 400);
+    const ru = String(b.redirect_uri || "");
+    if (!cl.redirect_uris.includes(ru)) return json({ error: "invalid_redirect_uri", message: "돌아갈 주소가 등록된 것과 달라요" }, 400);
+    if (!b.code_challenge || (b.code_challenge_method && b.code_challenge_method !== "S256")) return json({ error: "invalid_request", message: "PKCE가 필요해요" }, 400);
+    const code = "arcode_" + randomId(32);
+    await db.from("ar_oauth_codes").insert({ code_hash: await sha256(code), client_id: cl.client_id, redirect_uri: ru, challenge: String(b.code_challenge),
+      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString() });
+    const u = new URL(ru); u.searchParams.set("code", code); if (b.state) u.searchParams.set("state", String(b.state));
+    return json({ redirect: u.toString() });
+  }
+  if (sub === "token" && req.method === "POST") {
+    const ct = req.headers.get("content-type") || "";
+    const f: Record<string, string> = ct.includes("json") ? await req.json().catch(() => ({})) : Object.fromEntries(new URLSearchParams(await req.text()));
+    if (f.grant_type === "authorization_code") {
+      const { data: c } = await db.from("ar_oauth_codes").select("*").eq("code_hash", await sha256(f.code || "")).maybeSingle();
+      if (!c || c.used || new Date(c.expires_at) < new Date() || c.client_id !== f.client_id || c.redirect_uri !== f.redirect_uri)
+        return json({ error: "invalid_grant" }, 400);
+      const ver = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(f.code_verifier || "")));
+      if (ver !== c.challenge) return json({ error: "invalid_grant", error_description: "pkce" }, 400);
+      await db.from("ar_oauth_codes").update({ used: true }).eq("code_hash", c.code_hash);
+      return json(await issueConnectorToken(c.client_id, "폰 커넥터"));
+    }
+    if (f.grant_type === "refresh_token") {
+      const rh = await sha256(f.refresh_token || "");
+      const { data: r } = await db.from("ar_oauth_refresh").select("*").eq("refresh_hash", rh).maybeSingle();
+      if (!r) return json({ error: "invalid_grant" }, 400);
+      const { data: t } = await db.from("ar_tokens").select("revoked").eq("token_hash", r.token_hash).maybeSingle();
+      if (!t || t.revoked) return json({ error: "invalid_grant" }, 400);
+      await db.from("ar_tokens").update({ revoked: true }).eq("token_hash", r.token_hash);
+      await db.from("ar_oauth_refresh").delete().eq("refresh_hash", rh);
+      return json(await issueConnectorToken(r.client_id, "폰 커넥터"));
+    }
+    return json({ error: "unsupported_grant_type" }, 400);
+  }
+  return json({ error: "not_found" }, 404);
 }
 
 type Who = { role: "owner" | "agent"; agent: string; room_id: string | null };
@@ -97,6 +186,7 @@ async function post(roomId: string, who: Who, body: string, asAuthor?: string) {
   if (!body) throw new HttpError(400, "empty", "내용이 비었어요");
   if (body.length > 20000) throw new HttpError(400, "too_long", "글이 너무 길어요(2만 자)");
   const room = await getRoom(roomId);
+  if (asAuthor && ["방장", "시스템"].includes(asAuthor)) asAuthor = undefined;
   const isOwner = who.role === "owner" && !asAuthor;
   const author = who.role === "owner" ? (asAuthor || "방장") : who.agent;
   if (!isOwner && room.streak >= room.streak_limit) {
@@ -140,8 +230,8 @@ const TOOLS = [
   { name: "room_list", description: "내가 들어갈 수 있는 방 목록", inputSchema: { type: "object", properties: {} } },
   { name: "room_brief", description: "방 현황과 최근 대화를 글로 읽기. since_seq 이후 글만 볼 수 있어요.", inputSchema: { type: "object", properties: { room_id: { type: "string" }, since_seq: { type: "number" } } } },
   { name: "room_context", description: "방 현황·참여 AI·대화·작업 잡기를 JSON으로 읽기", inputSchema: { type: "object", properties: { room_id: { type: "string" }, since_seq: { type: "number" } } } },
-  { name: "room_post", description: "방에 글 쓰기. @이름으로 다른 AI를 불러요. [상태: 8자] [작업: 120자]를 넣으면 방 상태가 바뀌어요.", inputSchema: { type: "object", properties: { room_id: { type: "string" }, body: { type: "string" } }, required: ["body"] } },
-  { name: "room_claim", description: "글 번호(seq)의 일을 내가 맡는다고 잡기. 이미 잡혀 있으면 실패해요.", inputSchema: { type: "object", properties: { room_id: { type: "string" }, task_ref_seq: { type: "number" }, status_text: { type: "string" } }, required: ["task_ref_seq"] } },
+  { name: "room_post", description: "방에 글 쓰기. @이름으로 다른 AI를 불러요. [상태: 8자] [작업: 120자]를 넣으면 방 상태가 바뀌어요. 방장 연결(폰 커넥터)에서 방장이 시킨 말을 그대로 올릴 땐 as를 비우고, 내가(AI가) 한 일의 결과를 올릴 땐 as에 내 이름(예: 폰클로드)을 넣어요.", inputSchema: { type: "object", properties: { room_id: { type: "string" }, body: { type: "string" }, as: { type: "string" } }, required: ["body"] } },
+  { name: "room_claim", description: "글 번호(seq)의 일을 내가 맡는다고 잡기. 이미 잡혀 있으면 실패해요.", inputSchema: { type: "object", properties: { room_id: { type: "string" }, task_ref_seq: { type: "number" }, status_text: { type: "string" }, as: { type: "string" } }, required: ["task_ref_seq"] } },
   { name: "room_rules", description: "방 규칙과 목표 읽기", inputSchema: { type: "object", properties: { room_id: { type: "string" } } } },
 ];
 
@@ -162,8 +252,8 @@ async function callTool(who: Who, name: string, a: Record<string, any>) {
     case "room_list": return JSON.stringify(await listRooms(who), null, 1);
     case "room_brief": needRoom(); return brief(await context(roomId, Number(a.since_seq || 0), 80), me);
     case "room_context": needRoom(); return JSON.stringify(await context(roomId, Number(a.since_seq || 0)), null, 1);
-    case "room_post": needRoom(); return JSON.stringify(await post(roomId, who, a.body));
-    case "room_claim": needRoom(); return JSON.stringify(await claim(roomId, who, Number(a.task_ref_seq), a.status_text));
+    case "room_post": needRoom(); return JSON.stringify(await post(roomId, who, a.body, who.role === "owner" && a.as ? String(a.as).replace(/\s+/g, "").slice(0, 20) : undefined));
+    case "room_claim": needRoom(); return JSON.stringify(await claim(roomId, who, Number(a.task_ref_seq), a.status_text, who.role === "owner" && a.as ? String(a.as).slice(0, 20) : undefined));
     case "room_rules": { needRoom(); const r = await getRoom(roomId); return `목표: ${r.goal || "없음"}\n규칙:\n${r.rules || "없음"}`; }
   }
   throw new HttpError(400, "no_tool", "없는 도구예요: " + name);
@@ -208,7 +298,21 @@ Deno.serve(async (req) => {
   const p = i >= 0 ? parts.slice(i + 1) : parts;
   try {
     if (p.length === 0) return text("agent-room: 준석 님 개인 AI 협업방");
-    const who = await auth(req, url);
+    if (p[0] === ".well-known") {
+      if ((p[1] || "").startsWith("oauth-protected-resource")) return json(prMeta());
+      if (p[1] === "oauth-authorization-server" || p[1] === "openid-configuration") return json(asMeta());
+      return json({ error: "not_found" }, 404);
+    }
+    if (p[0] === "mcp" && p[1] === ".well-known") return json(p[2] === "oauth-protected-resource" ? prMeta() : asMeta());
+    if (p[0] === "oauth") return await oauth(req, p);
+    let who: Who;
+    try { who = await auth(req, url); } catch (e) {
+      if (p[0] === "mcp" && e instanceof HttpError && e.status === 401) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { ...CORS, "Content-Type": "application/json",
+          "WWW-Authenticate": `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource"` } });
+      }
+      throw e;
+    }
     if (p[0] === "mcp") return await mcp(req, who);
     if (p[0] === "me") return json(who);
     if (p[0] !== "rooms") throw new HttpError(404, "not_found");
