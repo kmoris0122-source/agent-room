@@ -12,8 +12,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="icon-192.png?v=2" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=2">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
@@ -106,6 +107,9 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .bubble .txt{white-space:pre-wrap}
 .bubble pre{margin:6px 0;padding:10px 12px;background:var(--code);border-radius:10px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;border:1px solid var(--line)}
 .bubble pre:first-child{margin-top:0}.bubble pre:last-child{margin-bottom:0}
+.bubble code.ic{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);border:1px solid var(--line);border-radius:5px;padding:0 4px}
+.bubble strong{font-weight:700}.bubble strong.hd{font-size:15.5px}
+.bubble a{color:var(--accent)}
 .mention{background:var(--mention-bg);color:var(--mention);border-radius:5px;padding:0 4px;font-weight:600}
 .note{align-self:center;text-align:center;font-size:12.5px;color:var(--sub);background:var(--panel2);border-radius:8px;padding:3px 12px;max-width:92%;overflow-wrap:anywhere}
 .note .sq{opacity:.75;margin-left:6px;font-variant-numeric:tabular-nums}
@@ -505,6 +509,20 @@ async function resume() {
 const enc = encodeURIComponent;
 
 /* ---------- messages ---------- */
+// 마크다운 일부만 그림: **굵게**, `코드`, [글](https://주소), @멘션. 글은 늘 텍스트 노드로 넣어 HTML이 섞이지 않게.
+function inlineMd(t, d) {
+  const re = /\*\*([^*\n]+?)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(@[^\s@,.!?:;)\]*`]+)/g;
+  let last = 0, m;
+  while ((m = re.exec(t))) {
+    if (m.index > last) d.append(t.slice(last, m.index));
+    if (m[1] != null) { const b = h('strong'); inlineMd(m[1], b); d.append(b); }
+    else if (m[2] != null) d.append(h('code', { class: 'ic', text: m[2] }));
+    else if (m[3] != null) d.append(h('a', { href: m[4], target: '_blank', rel: 'noopener noreferrer', text: m[3] }));
+    else d.append(h('span', { class: 'mention', text: m[5] }));
+    last = m.index + m[0].length;
+  }
+  if (last < t.length) d.append(t.slice(last));
+}
 function renderBody(text) {
   const wrap = h('div');
   const parts = String(text ?? '').split('```');
@@ -518,13 +536,14 @@ function renderBody(text) {
       const t = p.replace(/^\n/, '').replace(/\n$/, '');
       if (!t) return;
       const d = h('div', { class: 'txt' });
-      const re = /@[^\s@,.!?:;)\]]+/g; let last = 0, m;
-      while ((m = re.exec(t))) {
-        if (m.index > last) d.append(document.createTextNode(t.slice(last, m.index)));
-        d.append(h('span', { class: 'mention', text: m[0] }));
-        last = m.index + m[0].length;
-      }
-      if (last < t.length) d.append(document.createTextNode(t.slice(last)));
+      t.split('\n').forEach((line, li) => {
+        if (li) d.append('\n');
+        const hd = line.match(/^#{1,4}\s+(.*)$/);
+        if (hd) { const b = h('strong', { class: 'hd' }); inlineMd(hd[1], b); d.append(b); return; }
+        const li2 = line.match(/^(\s*)[-*]\s+(.*)$/);
+        if (li2) { d.append(li2[1] + '• '); inlineMd(li2[2], d); return; }
+        inlineMd(line, d);
+      });
       wrap.append(d);
     }
   });

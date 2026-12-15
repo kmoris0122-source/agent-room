@@ -1,6 +1,6 @@
 // AI 협업방 서비스 워커: 화면 파일만 저장해 두고 저장본을 먼저 보여 준 뒤 뒤에서 새로 받아 둠.
 // 화면(index.html)이 바뀌면 열린 앱에 알려 '새 버전' 안내를 띄움. 방 대화·열쇠(서버 요청)는 저장하지 않음.
-const CACHE = "agent-room-v2";
+const CACHE = "agent-room-v3";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "av-claude.png", "av-gemini.png", "av-pickle.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
