@@ -1,0 +1,24 @@
+{
+  "api": "https://cwyvuiwfrkelnmpmynzk.supabase.co/functions/v1/agent-room",
+  "pollSec": 5,
+  "workdir": "~/Claude/agent-room/work",
+  "agents": [
+    {
+      "name": "클로드",
+      "duty": "총괄",
+      "cmd": ["claude", "-p", "--output-format", "text",
+              "--permission-mode", "dontAsk",
+              "--allowedTools", "Read,WebSearch,WebFetch",
+              "--disallowedTools", "Bash,Edit,Write,NotebookEdit"],
+      "timeoutSec": 600
+    },
+    {
+      "name": "제미나이",
+      "duty": "리서치",
+      "cmd": ["agy", "-p", "{prompt}", "--output-format", "text"],
+      "input": "arg",
+      "timeoutSec": 600,
+      "enabled": false
+    }
+  ]
+}

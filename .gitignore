@@ -1,0 +1,6 @@
+owner-key.txt
+config.json
+state.json
+bridge.log*
+work/
+node_modules/
