@@ -298,7 +298,10 @@ async function pollRoom(room, cfg) {
   if (st[room.id] == null) {
     const c = await http('GET', `/rooms/${room.id}/context`);
     if (!c.ok) throw new Error(`context ${c.status}`);
-    st[room.id] = c.data.last_seq ?? 0;
+    // 하루 안에 만든 방이고 아직 이 맥의 AI가 답한 적이 없으면, 방을 만들면서 올린 첫 글부터 읽음
+    const fresh = Date.now() - Date.parse(room.created_at) < 86400000
+      && !(c.data.messages || []).some((m) => cfg.agents.some((a) => a.name === m.author));
+    st[room.id] = fresh ? 0 : c.data.last_seq ?? 0;
     saveState();
     log('새 방 등록', room.id, `last_seq=${st[room.id]}`);
     return;

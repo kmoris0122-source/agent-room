@@ -199,7 +199,11 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .agent .a span{font-size:12.5px;color:var(--sub)}
 .warn{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--danger);border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:12px}
 .check{display:flex;gap:10px;align-items:center;min-height:44px}
-.check input{width:20px;height:20px}
+.check input{width:20px;height:20px;flex:none}
+.field>.crew{border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:15px;font-weight:400;color:var(--text)}
+.field>.crew:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.crew b,.crew .hint{display:block}
+.modal-b .fold{margin:0}.modal-b .fold summary{padding:10px 0}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom) + var(--kb,0px));background:var(--text);color:var(--bg);border-radius:10px;padding:8px 14px;font-size:14px;z-index:80;max-width:90vw}
 
 /* key screen */
@@ -292,6 +296,12 @@ const KEY_NAME = 'agentRoom.ownerKey';
 const SEEN_NAME = 'agentRoom.seen';
 const LAST_ROOM = 'agentRoom.lastRoom';
 const DUTIES = ['총괄 팀장', '리서치', '작성', '코드', '검수', '자율'];
+// 이미 이어져 있어 열쇠를 옮기지 않아도 되는 AI. 이름은 맥 다리의 config.json·서버의 피클 우편함과 똑같아야 함
+const CREW = [
+  { name: '클로드', duty: '총괄 팀장', how: 'bridge', can: '일을 나누고 결과를 정리해요' },
+  { name: '제미나이', duty: '리서치', how: 'bridge', can: '자료를 찾고 비교해요' },
+  { name: '피클', duty: '전화·예약·민원·웹 실무', how: '우편함', can: '전화·예약을 맡아요. 답이 늦을 수 있어요' },
+];
 const HOWS = { bridge: '맥 다리', connector: '앱 커넥터', routine: '예약 작업' };
 
 /* ---------- helpers ---------- */
@@ -466,7 +476,7 @@ function buildShell() {
   const app = h('div', { id: 'app' },
     h('aside', { class: 'side', id: 'side', 'aria-label': '방 목록' },
       h('div', { class: 'side-head' }, h('h1', { text: 'AI 협업방' }),
-        h('button', { class: 'btn primary small', id: 'newRoom', onclick: openNewRoom, text: '새 방' })),
+        h('button', { class: 'btn primary small', id: 'newRoom', onclick: openNewRoom, text: '+ 새 일' })),
       h('nav', { class: 'rooms', id: 'rooms' }),
       h('div', { class: 'side-foot' }, h('button', { class: 'btn', onclick: openSettings, text: '설정' }))),
     h('div', { class: 'drawer-scrim', id: 'dscrim', onclick: () => drawer(false) }),
@@ -497,7 +507,7 @@ function renderRooms() {
   const box = $('#rooms'); if (!box) return;
   box.replaceChildren();
   const act = S.rooms.filter(r => !r.archived), arc = S.rooms.filter(r => r.archived);
-  if (!act.length) box.append(h('div', { class: 'empty-list', text: S.roomsLoaded ? '아직 방이 없어요. 새 방을 만들어 보세요.' : '불러오는 중…' }));
+  if (!act.length) box.append(h('div', { class: 'empty-list', text: S.roomsLoaded ? '아직 방이 없어요. + 새 일을 눌러 시작해 보세요.' : '불러오는 중…' }));
   act.forEach(r => box.append(roomBtn(r)));
   if (arc.length) {
     const d = h('details', { class: 'fold' }, h('summary', { text: `보관한 방 ${arc.length}개` }), arc.map(roomBtn));
@@ -539,7 +549,7 @@ function renderMain() {
   if (!S.cur) {
     body.append(
       h('div', { class: 'head' }, h('button', { class: 'btn menu', onclick: () => drawer(true), 'aria-label': '방 목록 열기', text: '☰ 방 목록' })),
-      h('div', { class: 'empty-main', text: '왼쪽에서 방을 고르거나 새 방을 만들어 주세요.' }));
+      h('div', { class: 'empty-main', text: '방 목록에서 방을 고르거나 + 새 일을 눌러 주세요.' }));
     return;
   }
   const ta = h('textarea', {
@@ -554,7 +564,7 @@ function renderMain() {
         h('div', { class: 'task', id: 'hTask' })),
       h('div', { class: 'acts' },
         h('button', { class: 'btn wait', id: 'waitBtn', hidden: true, onclick: openAsks }),
-        h('button', { class: 'btn only-pc', onclick: openInvite, text: 'AI 초대' }),
+        h('button', { class: 'btn only-pc', onclick: openInvite, text: 'AI 추가' }),
         h('button', { class: 'btn only-pc', onclick: openRoomSettings, text: '방 설정' }),
         h('button', { class: 'btn only-phone', onclick: openRoomMenu, 'aria-label': '방 메뉴 열기', text: '⋯' }))),
     h('div', { class: 'msgs-wrap' },
@@ -571,7 +581,8 @@ function renderMain() {
 function openRoomMenu() {
   const go = open => () => { m.close(); open(); };
   const m = openModal('방 메뉴', h('div', { class: 'asks' },
-    h('button', { class: 'btn', type: 'button', onclick: go(openInvite), text: 'AI 초대' }),
+    h('button', { class: 'btn', type: 'button', onclick: go(openNewRoom), text: '+ 새 일 시작' }),
+    h('button', { class: 'btn', type: 'button', onclick: go(openInvite), text: 'AI 추가' }),
     h('button', { class: 'btn', type: 'button', onclick: go(openRoomSettings), text: '방 설정' })));
 }
 function updateHeader() {
@@ -1020,7 +1031,7 @@ function openModal(title, content, opts = {}) {
       h('div', { class: 'modal-b' }, content)));
   document.addEventListener('keydown', esc, true);
   document.body.append(scrim);
-  const f = scrim.querySelector('input:not([type=checkbox]),textarea,select');
+  const f = [...scrim.querySelectorAll('input:not([type=checkbox]),textarea,select')].find(x => !x.closest('details:not([open])'));
   (f && !TOUCH ? f : scrim.querySelector('.modal')).focus({ preventScroll: true });
   return { close, el: scrim };
 }
@@ -1034,26 +1045,53 @@ function confirmBox(msg, okText, onOk) {
 }
 const field = (label, el, id) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id, text: label }), el); };
 
-/* 새 방 */
+/* 새 일: 방 만들기, AI 부르기, 첫 글 올리기를 한 번에 */
+async function addCrew(roomId, a) {
+  try {
+    const r = await api(`/rooms/${enc(roomId)}/agents`, { method: 'POST', body: { name: a.name, duty: a.duty, how: a.how } });
+    return r.ok || r.status === 409; // 409: 이미 들어와 있음
+  } catch (_) { return false; }
+}
 function openNewRoom() {
   drawer(false);
-  const t = h('input', { class: 'input', maxlength: '80', autocomplete: 'off' });
+  const w = h('textarea', { class: 'input', rows: '4', placeholder: '예) 12월 가족 여행지 세 곳을 비교해 줘' });
+  const t = h('input', { class: 'input', maxlength: '60', autocomplete: 'off', placeholder: '비워 두면 할 일 첫 줄로 정해요' });
   const g = h('textarea', { class: 'input', rows: '2' });
-  const r = h('textarea', { class: 'input', rows: '4', placeholder: '예) 결제·삭제는 방장에게 먼저 물어요.' });
+  const r = h('textarea', { class: 'input', rows: '5' }, S.ctx?.room?.rules || '');
+  const picks = CREW.map(a => { const box = h('input', { type: 'checkbox' }); box.checked = true; return { a, box }; });
   const err = h('div', { class: 'err', role: 'alert' });
-  const save = h('button', { class: 'btn primary', type: 'submit', text: '만들기' });
-  const m = openModal('새 방', h('form', {
+  const save = h('button', { class: 'btn primary', type: 'submit', text: '시작하기' });
+  const m = openModal('새 일 시작', h('form', {
     onsubmit: async e => {
       e.preventDefault();
-      if (!t.value.trim()) { err.textContent = '방 이름을 적어 주세요.'; t.focus(); return; }
-      save.disabled = true;
+      const work = w.value.trim(), crew = picks.filter(p => p.box.checked).map(p => p.a);
+      const title = t.value.trim() || [...work.split('\n')[0].replace(/@\S+\s*/g, '').trim()].slice(0, 30).join('') || '새 일';
+      if (!work) { err.textContent = '할 일을 적어 주세요.'; w.focus(); return; }
+      if (!crew.length) { err.textContent = '함께할 AI를 하나 이상 골라 주세요.'; return; }
+      save.disabled = true; save.textContent = '준비하는 중…'; err.textContent = '';
+      let id = '';
       try {
-        const x = await api('/rooms', { method: 'POST', body: { title: t.value.trim(), goal: g.value.trim() || undefined, rules: r.value.trim() || undefined } });
-        if (!x.ok) { err.textContent = '방을 만들지 못했어요.'; save.disabled = false; return; }
-        m.close(); await loadRooms(); if (x.data && x.data.id) selectRoom(x.data.id);
-      } catch (_) { save.disabled = false; err.textContent = '연결에 실패했어요.'; }
+        const x = await api('/rooms', { method: 'POST', body: { title, goal: g.value.trim() || undefined, rules: r.value.trim() || undefined } });
+        if (x.ok) id = x.data?.id || '';
+      } catch (_) {}
+      if (!id) { err.textContent = '방을 만들지 못했어요. 잠시 뒤 다시 해 주세요.'; save.disabled = false; save.textContent = '시작하기'; return; }
+      const missed = [];
+      for (const a of crew) if (!(await addCrew(id, a))) missed.push(a.name);
+      m.close(); if (!S.key) return;
+      await loadRooms(); await selectRoom(id);
+      if (S.cur !== id) return;
+      // 총괄이 없으면 이름을 안 적은 글을 받을 AI가 없어서 모두를 부름
+      const body = crew.some(a => a.duty.includes('총괄')) || work.includes('@') ? work : '@모두 ' + work;
+      if (!missed.length && await say(body)) return;
+      const ta = $('#ta'); if (S.cur === id && ta) { ta.value = body; onInput(); } // 못 올린 글은 입력창에 남김
+      if (missed.length) toast(`${missed.join(', ')}을(를) 부르지 못했어요. AI 추가에서 다시 눌러 주세요.`);
     }
-  }, field('방 이름', t, 'nr-t'), field('목표', g, 'nr-g'), field('규칙', r, 'nr-r'), err,
+  }, field('무엇을 할까요?', w, 'nr-w'),
+    h('div', { class: 'field', role: 'group', 'aria-label': '함께할 AI' }, h('span', { class: 'lbl', text: '함께할 AI' }),
+      picks.map(({ a, box }) => h('label', { class: 'check crew' }, box, avatarMini(a.name), h('span', {}, h('b', { text: a.name }), h('span', { class: 'hint', text: a.can }))))),
+    h('details', { class: 'fold' }, h('summary', { text: '방 이름·목표·규칙 바꾸기 ▾' }),
+      field('방 이름', t, 'nr-t'), field('목표', g, 'nr-g'), field('규칙 (보던 방의 규칙을 가져와요)', r, 'nr-r')),
+    err,
     h('div', { class: 'modal-f' }, h('button', { class: 'btn', type: 'button', onclick: () => m.close(), text: '취소' }), save)));
 }
 
@@ -1139,9 +1177,11 @@ function openInvite() {
   const err = h('div', { class: 'err', role: 'alert' });
   const go = h('button', { class: 'btn primary', type: 'submit', text: '초대하기' });
   const resultBox = h('div');
-  const agentsBox = h('div');
-  const m = openModal('AI 초대', h('div', {},
-    h('form', {
+  const agentsBox = h('div'), crewBox = h('div');
+  const m = openModal('AI 추가', h('div', {},
+    crewBox,
+    h('div', { class: 'sec' }, h('h4', { text: '이 방의 AI' }), agentsBox),
+    h('details', { class: 'fold sec' }, h('summary', { text: '다른 AI 초대하기 (열쇠를 직접 옮겨야 해요) ▾' }), h('form', {
       onsubmit: async e => {
         e.preventDefault();
         const n = name.value.trim().replace(/^@/, '');
@@ -1162,8 +1202,7 @@ function openInvite() {
       h('div', { class: 'field' }, h('label', { for: 'iv-d', text: '맡길 일' }), (dutySel.id = 'iv-d', dutySel), dutyFree),
       field('연결 방식', how, 'iv-h'),
       err, h('div', { class: 'modal-f' }, go)),
-    resultBox,
-    h('div', { class: 'sec' }, h('h4', { text: '이 방의 AI' }), agentsBox)), { wide: true });
+    resultBox)), { wide: true });
   function copyRow(label, text, tall) {
     const el = tall ? h('textarea', { class: 'input', readonly: true, rows: '10' }, text) : h('input', { class: 'input', readonly: true, value: text });
     const st = h('span', { class: 'hint', role: 'status' });
@@ -1181,7 +1220,17 @@ function openInvite() {
   }
   function drawAgents() {
     if (!document.body.contains(m.el)) return;
-    const list = S.ctx.agents || [];
+    if (S.cur !== roomId || !S.ctx) return;
+    const list = S.ctx.agents || [], out = CREW.filter(c => !list.some(a => a.name === c.name));
+    crewBox.replaceChildren(...out.map(c => h('div', { class: 'agent' }, avatar(c.name),
+      h('div', { class: 'a' }, h('b', { text: c.name }), h('span', { text: c.can })),
+      h('button', { class: 'btn primary small', type: 'button', 'aria-label': c.name + ' 추가', text: '추가', onclick: async e => {
+        e.currentTarget.disabled = true;
+        const ok = await addCrew(roomId, c);
+        toast(ok ? `${c.name}을(를) 불렀어요. 이제 @${c.name}으로 일을 맡겨 보세요.` : '추가하지 못했어요. 다시 눌러 주세요.');
+        await pollRoom(); drawAgents();
+      } }))));
+    if (!out.length) crewBox.append(h('div', { class: 'hint', text: '클로드·제미나이·피클이 모두 들어와 있어요.' }));
     agentsBox.replaceChildren(...(list.length ? list.map(a => h('div', { class: 'agent' }, avatar(a.name),
       h('div', { class: 'a' }, h('b', { text: a.name }), h('span', { text: `${a.duty || '역할 없음'} · ${howLabel(a.how)} · ${ago(a.last_seen)}` })),
       h('button', { class: 'btn small danger', text: '내보내기', onclick: () => confirmBox(`${a.name}을(를) 이 방에서 내보낼까요? 열쇠는 바로 쓸 수 없게 돼요.`, '내보내기', async () => {

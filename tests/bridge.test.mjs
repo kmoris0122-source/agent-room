@@ -11,17 +11,17 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const until = async (f, what) => { for (let i = 0; i < 200; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('기다리다 멈춤: ' + what); };
 
-async function setup(t, agents) {
+async function setup(t, agents, init = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-')), base = path.join(home, 'Claude', 'agent-room');
   fs.mkdirSync(base, { recursive: true });
   for (const f of ['bridge.mjs', 'deploy.mjs']) fs.copyFileSync(path.join(ROOT, 'bridge', f), path.join(base, f));
   fs.writeFileSync(path.join(base, 'owner-key.txt'), 'test-key');
-  const room = { streak: 0, limit: 5, down: false, asks: [], claims: [], posts: [] };
+  const room = { streak: 0, limit: 5, down: false, asks: [], claims: [], posts: [], ...init };
   const server = http.createServer(async (req, res) => {
     let raw = ''; for await (const d of req) raw += d;
     const b = raw ? JSON.parse(raw) : {}, send = (s, d) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
     const last = room.asks.at(-1)?.seq ?? 0;
-    if (req.url === '/rooms') return send(200, [{ id: 'r', streak: room.streak, streak_limit: room.limit }]);
+    if (req.url === '/rooms') return send(200, [{ id: 'r', created_at: room.created_at, streak: room.streak, streak_limit: room.limit }]);
     if (req.url.includes('/context')) return send(200, { last_seq: last, messages: room.asks });
     if (req.url.includes('/brief')) return send(200, '');
     if (req.url.endsWith('/claim')) { const k = `${b.as}#${b.task_ref_seq}`; if (room.claims.includes(k)) return send(409, {}); room.claims.push(k); return send(200, {}); }
@@ -59,6 +59,13 @@ for (const sig of ['SIGTERM', 'SIGKILL']) test(`재시작(${sig}): 하던 일과
   b.start();
   await until(() => b.room.posts.length === 2 && !b.state().jobs.length, '둘 다 답함');
   await new Promise((r) => setTimeout(r, 300)); assert.deepEqual(b.room.posts, ['가: 답', '가: 답']);
+});
+test('새로 만든 방은 첫 글부터 답하고, 오래된 방의 옛 글은 건너뜀', async (t) => {
+  const first = () => [{ seq: 1, kind: 'msg', author: '방장', body: 'x', mentions: ['가'] }], old = new Date(Date.now() - 2 * 86400000).toISOString();
+  const b = await setup(t, [agent('가')], { created_at: new Date().toISOString(), asks: first() });
+  await until(() => b.room.posts.length === 1, '첫 글에 답함');
+  const c = await setup(t, [agent('가')], { created_at: old, asks: first() });
+  await new Promise((r) => setTimeout(r, 500)); assert.deepEqual(c.room.posts, []);
 });
 test('계속 끊기는 일은 두 번까지만 다시 함', async (t) => {
   const b = await setup(t, [agent('가', 30)]);
