@@ -233,13 +233,23 @@ const splash = document.getElementById('splash');
 if (!(matchMedia('(display-mode: standalone)').matches || navigator.standalone)) splash.remove();
 else setTimeout(() => { splash.classList.add('out'); setTimeout(() => splash.remove(), 400); }, 450);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 켤 때뿐 아니라 앱으로 돌아올 때와 10분마다 새 sw.js가 있는지 확인. 배포할 때 sw.js의 CACHE 번호를 올려야 알아챔
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const check = () => { if (!document.hidden) reg.update().catch(() => {}); };
+    document.addEventListener('visibilitychange', check);
+    setInterval(check, 600000);
+  }).catch(() => {});
+  let had = !!navigator.serviceWorker.controller; // 처음 설치할 때는 안내하지 않음
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) showUpdate(); had = true; });
   navigator.serviceWorker.addEventListener('message', ev => {
     if (ev.data?.type === 'room-open') return openAt(ev.data.room, ev.data.seq);
-    if (ev.data?.type !== 'room-update' || document.getElementById('upd')) return;
+    if (ev.data?.type === 'room-update') showUpdate();
+  });
+  const showUpdate = () => {
+    if (document.getElementById('upd')) return;
     const b = document.createElement('button'); b.id = 'upd'; b.className = 'toast'; b.textContent = '새 버전이 있어요 · 눌러서 새로 고침';
     b.style.cursor = 'pointer'; b.onclick = () => location.reload(); document.body.append(b);
-  });
+  };
 }
 
 /* ---------- config ---------- */
