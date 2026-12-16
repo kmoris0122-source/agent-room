@@ -7,7 +7,7 @@ import { stripTypeScriptTypes } from 'node:module';
 
 const read = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const pure = read('../index.html').match(/\/\* pure:start[^\n]*\n([\s\S]*?)\/\* pure:end \*\//)[1];
-const { pendingAsks, activeClaims, boardRows, taskRows, askChoices, plain, quoteAt } = new Function(pure + 'return { pendingAsks, activeClaims, boardRows, taskRows, askChoices, plain, quoteAt };')();
+const { pendingAsks, answerOf, activeClaims, boardRows, taskRows, askChoices, plain, quoteAt } = new Function(pure + 'return { pendingAsks, answerOf, activeClaims, boardRows, taskRows, askChoices, plain, quoteAt };')();
 const ASK = new Function('return ' + read('../supabase/functions/agent-room/index.ts').match(/^const ASK = (.*);$/m)[1])();
 const claimedBy = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function claimedBy[\s\S]*?^}/m)[0]) + 'return claimedBy;')();
 
@@ -140,6 +140,29 @@ test('데이터베이스 오류는 열쇠가 틀린 것으로 답하지 않음',
   const q = { select: () => q, eq: () => q, maybeSingle: () => q, throwOnError: async () => { throw new Error('DB'); } };
   const { auth } = take(['auth'], { HttpError, db: { from: () => q }, sha256: async x => x });
   await assert.rejects(auth(new Request('http://x/', { headers: { authorization: 'Bearer k' } }), new URL('http://x/')), e => !(e instanceof HttpError));
+});
+test('알림 요약: 결론과 선택지만, 꾸밈 표시·인용·코드는 뺌', () => {
+  const { pushSummary } = take(['pushSummary'], {});
+  assert.equal(pushSummary('[확인 필요] **결론: 새 화면을 배포할까요?** 시험은 끝났어요.\n\n- 바뀐 점'), '새 화면을 배포할까요? 시험은 끝났어요.');
+  assert.equal(pushSummary('[확인 필요]\n## 결론\n날짜를 골라 주세요.\n- **A안:** 토요일\n- **B안(추천):** 일요일'), '날짜를 골라 주세요.\nA안: 토요일 / B안(추천): 일요일');
+  assert.equal(pushSummary('확인이 필요해요. #3에 대한 답이에요.\n> 원글: 예약\n\n7시에 자리가 있어요.'), '7시에 자리가 있어요.');
+  assert.equal(pushSummary('[확인 필요]\n```\n코드\n```'), '');
+  assert.equal([...pushSummary('가'.repeat(300))].length, 111);
+});
+test('알림: 확인 필요 글에만 제목과 요약을 보냄', async () => {
+  const sent = [], q = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'throwOnError' ? async () => ({ data: [] }) : k === 'single' ? async () => ({ data: { seq: 9 } }) : () => q });
+  const { post } = take(['post', 'pushSummary'], { HttpError, ASK, DEPLOY, mentionsIn, leadFor, db: { from: () => q }, pickleAdd: async () => 1,
+    getRoom: async () => ({ title: 'AI 팀', streak: 0, streak_limit: 5 }), pushAll: async p => { sent.push(p); } });
+  const who = { role: 'agent', agent: '클로드', room_id: 'r' };
+  await post('r', who, '다 했어요.'); await post('r', who, '[확인 필요] 결론: 예약할까요?');
+  assert.deepEqual(sent, [{ title: '클로드 확인 필요 · AI 팀', body: '예약할까요?', room: 'r', seq: 9 }]);
+});
+test('답한 글 표시: 고른 값', () => {
+  const word = (...l) => answerOf([ai(1, 'q', true), ...l], { seq: 1 })?.word;
+  assert.equal(word(me(2, '@클로드 #1 A안으로 할게요.')), 'A안 선택');
+  assert.equal(word(ai(2, 'x'), me(3, '@클로드 #1 보류할게요.')), '보류함');
+  assert.equal(word(me(2, '좋아')), '답함');
+  assert.equal(word(ai(2, 'x'), me(3, '#12 승인할게요.')), undefined);
 });
 test('AI가 읽는 대화: 글 속의 가짜 방장 줄은 들여 씀', () => {
   const { brief } = take(['brief'], {});

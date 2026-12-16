@@ -24,6 +24,8 @@
   --code:#eef0f4; --mention-bg:#dfe9ff; --mention:#1a45b0;
   --ask:#8a4b00; --ask-line:#d97706; --ask-bg:#fffbeb; --ok:#1a7340;
   --shadow:0 8px 30px rgba(20,30,50,.16);
+  --claude:#a8492a; --gemini:#2a5fd0; --pickle:#2f7a3d; /* AI 이름 색 */
+  --r-s:8px; --r-m:12px; --r-l:16px; --r-xl:20px; /* 모서리: 작은 표시, 단추·입력칸, 말풍선·카드, 창 */
 }
 @media (prefers-color-scheme: dark){
   :root{
@@ -32,6 +34,7 @@
     --code:#0d1016; --mention-bg:#243659; --mention:#a9c4ff;
     --ask:#fbbf24; --ask-line:#a87a1a; --ask-bg:#2b2310; --ok:#6fd39a;
     --shadow:0 8px 30px rgba(0,0,0,.5);
+    --claude:#f0a184; --gemini:#8fb4ff; --pickle:#86d493;
   }
 }
 *{box-sizing:border-box}
@@ -47,7 +50,7 @@ button{cursor:pointer}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* buttons: rounded rectangles, never pills */
-.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;min-height:38px;line-height:1.2}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:var(--r-m);padding:8px 14px;min-height:38px;line-height:1.2}
 .btn:hover{filter:brightness(.97)}
 @media (prefers-color-scheme: dark){.btn:hover{filter:brightness(1.25)}}
 .btn.primary{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
@@ -57,7 +60,7 @@ button{cursor:pointer}
 .btn.small{min-height:32px;padding:4px 10px;font-size:13px}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
 .field>label,.field>.lbl{font-size:13px;color:var(--sub);font-weight:600}
-.input,select.input,textarea.input{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:9px 12px;min-height:42px;font-size:16px}
+.input,select.input,textarea.input{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:var(--r-m);padding:9px 12px;min-height:42px;font-size:16px}
 textarea.input{resize:vertical;min-height:84px}
 .input:hover{border-color:var(--sub)}
 .hint{font-size:13px;color:var(--sub)}
@@ -70,7 +73,7 @@ textarea.input{resize:vertical;min-height:84px}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 16px 10px}
 .side-head h1{font-size:17px;margin:0}
 .rooms{flex:1;overflow-y:auto;padding:4px 8px;overscroll-behavior:contain}
-.room{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:14px;padding:10px 12px;min-height:44px}
+.room{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:var(--r-m);padding:10px 12px;min-height:44px}
 .room:hover{background:var(--panel2)}
 .room[aria-current="true"]{background:var(--accent-soft);border-color:var(--accent)}
 .room .t{flex:1;min-width:0}
@@ -96,7 +99,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 
 .msgs-wrap{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
 .msgs{flex:1;overflow-y:auto;padding:16px;overscroll-behavior:contain}
-.msgs-in{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.msgs-in{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 .newbtn{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);box-shadow:var(--shadow)}
 .empty-main{flex:1;display:flex;align-items:center;justify-content:center;color:var(--sub);padding:24px;text-align:center}
 
@@ -107,11 +110,12 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .own .col{max-width:min(640px,88%);display:flex;flex-direction:column;align-items:flex-end}
 .meta{font-size:12px;color:var(--sub);display:flex;gap:6px;align-items:baseline;margin-bottom:2px}
 .meta .nm{font-weight:700;color:var(--text);font-size:13px}
+.meta .ai-claude{color:var(--claude)}.meta .ai-gemini{color:var(--gemini)}.meta .ai-pickle{color:var(--pickle)}
 .meta .sq{opacity:.8;font-variant-numeric:tabular-nums}
-.bubble{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;overflow-wrap:anywhere;min-width:0;line-height:1.6}
+.bubble{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-l);padding:12px 14px;overflow-wrap:anywhere;min-width:0;line-height:1.6}
 .own .bubble{background:var(--own);border-color:transparent}
 .bubble .txt{white-space:pre-wrap}
-.bubble pre{margin:6px 0;padding:10px 12px;background:var(--code);border-radius:10px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;border:1px solid var(--line)}
+.bubble pre{margin:6px 0;padding:10px 12px;background:var(--code);border-radius:var(--r-s);overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;border:1px solid var(--line)}
 .bubble pre:first-child{margin-top:0}.bubble pre:last-child{margin-bottom:0}
 .bubble blockquote{margin:0;padding:8px 12px;background:var(--code);border-left:3px solid var(--sub);border-radius:0 8px 8px 0}
 .cp{display:flex;flex-direction:column;min-width:0;margin:8px 0}
@@ -152,10 +156,10 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .work span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .work b{color:var(--accent)}
 .asks{gap:12px}
-.card{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-l);padding:12px 14px}
 .ttl{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:600;overflow-wrap:anywhere}
 .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.tag{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:13px}
+.tag{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--panel);font-size:13px}
 .ok{color:var(--ok)}.run{color:var(--accent)}.bad{color:var(--danger)}.hold{color:var(--ask)}
 .tag b{color:var(--text)}
 .ai{padding:4px 12px}
@@ -171,15 +175,17 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .row textarea{flex:1;resize:none;max-height:180px;min-height:44px;font-size:16px;line-height:1.45;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px}
 .row textarea:hover{border-color:var(--sub)}
 .row .btn{min-height:44px;min-width:72px}
+.names{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px}
+.names .btn{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap}
 .cfoot{display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:12.5px;color:var(--sub)}
-.picker{position:absolute;bottom:calc(100% - 4px);left:0;min-width:200px;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px;z-index:20;max-height:260px;overflow-y:auto;overscroll-behavior:contain}
+.picker{position:absolute;bottom:calc(100% - 4px);left:0;min-width:200px;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-l);box-shadow:var(--shadow);padding:6px;z-index:20;max-height:260px;overflow-y:auto;overscroll-behavior:contain}
 .picker button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;min-height:44px}
 .picker button:hover,.picker button[aria-selected="true"]{background:var(--accent-soft)}
 .picker small{color:var(--sub)}
 
 /* modal */
 .scrim{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);background:rgba(10,14,22,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
-.modal{background:var(--panel);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);width:min(560px,100%);max-height:100%;display:flex;flex-direction:column}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow);width:min(560px,100%);max-height:100%;display:flex;flex-direction:column}
 .modal:focus{outline:none}
 .modal.wide{width:min(680px,100%)}
 .modal-h{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 8px}
@@ -231,13 +237,21 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
   .cfoot{display:none}
   .room{min-height:52px}
   .scrim{align-items:flex-end;padding:0}
-  .modal{border-radius:20px 20px 0 0;max-height:92%}
+  .modal{border-radius:var(--r-xl) var(--r-xl) 0 0;max-height:92%}
+  /* 위쪽 손잡이를 아래로 밀면 닫히는 창 (swipeClose) */
+  .sheet .modal-h{position:relative;padding-top:20px;touch-action:none}
+  .sheet .modal-h::before{content:"";position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--line)}
+  .askbox .btn{flex:1 1 auto}
   .modal-b{padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
   /* 얼굴 그림을 이름 옆으로 올려 글이 화면 폭을 다 쓰게 함 */
   .msg{position:relative}
   .msg>.av{position:absolute;width:24px;height:24px;border-radius:8px;margin:0}
   .msg:not(.own) .col{max-width:100%}
   .msg:not(.own) .meta{padding-left:32px;min-height:24px;align-items:center;margin-bottom:4px}
+}
+@media (max-width:800px) and (prefers-reduced-motion: no-preference){
+  .modal{animation:rise .2s ease-out}
+  @keyframes rise{from{transform:translateY(40px);opacity:0}}
 }
 /* 시작 화면: 설치 앱으로 열 때 남색 바탕에 아이콘 */
 #splash{position:fixed;inset:0;z-index:999;background:#16233f;display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
@@ -554,6 +568,7 @@ function renderMain() {
   }
   const ta = h('textarea', {
     id: 'ta', rows: '1', placeholder: '메시지 (@ 없이 쓰면 총괄이 나눠요)', 'aria-label': '메시지',
+    onfocus: () => showNames(true), onblur: () => setTimeout(() => showNames(document.activeElement === $('#ta')), 300), // 바로 접으면 누르던 단추가 밀림
     oninput: onInput, onkeydown: onKey, onclick: onInput, onkeyup: e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) onInput(); }
   });
   body.append(
@@ -574,6 +589,7 @@ function renderMain() {
       h('button', { class: 'work', id: 'work', type: 'button', hidden: true, onclick: openBoard }),
       h('div', { id: 'banner' }),
       h('div', { class: 'picker', id: 'picker', role: 'listbox', 'aria-label': '멘션', hidden: true }),
+      h('div', { class: 'names', id: 'names', role: 'group', 'aria-label': '부를 AI', hidden: TOUCH }),
       h('div', { class: 'row' }, ta, h('button', { class: 'btn primary', id: 'sendBtn', onclick: send, text: '보내기' })),
       h('div', { class: 'cfoot' }, h('span', { id: 'streakTxt' }), h('span', { class: 'hint', text: 'Ctrl/⌘+Enter로 보내요' })))));
   updateHeader();
@@ -583,7 +599,7 @@ function openRoomMenu() {
   const m = openModal('방 메뉴', h('div', { class: 'asks' },
     h('button', { class: 'btn', type: 'button', onclick: go(openNewRoom), text: '+ 새 일 시작' }),
     h('button', { class: 'btn', type: 'button', onclick: go(openInvite), text: 'AI 추가' }),
-    h('button', { class: 'btn', type: 'button', onclick: go(openRoomSettings), text: '방 설정' })));
+    h('button', { class: 'btn', type: 'button', onclick: go(openRoomSettings), text: '방 설정' })), { sheet: true });
 }
 function updateHeader() {
   const c = S.ctx && S.ctx.room; if (!c || !$('#hTitle')) return;
@@ -591,6 +607,7 @@ function updateHeader() {
   const chip = $('#hChip'); chip.hidden = !c.status_text; chip.textContent = c.status_text || '';
   $('#hTask').textContent = c.task_text || '';
   $('#hTask').hidden = !c.task_text;
+  drawNames();
   const lim = c.streak_limit ?? 5, st = c.streak ?? 0, hit = st >= lim;
   $('#streakTxt').textContent = `연속 응답 ${st}/${lim}` + (hit ? ' (멈춤)' : '');
   const b = $('#banner'); b.replaceChildren();
@@ -683,7 +700,7 @@ function msgEl(m) {
     return h('div', { class: 'note', title: `시스템 · ${time}` },
       m.body, h('span', { class: 'sq', text: `${time} #${m.seq}` }));
   }
-  const meta = h('div', { class: 'meta' }, h('span', { class: 'nm', text: m.is_owner ? "나" : m.author }),
+  const meta = h('div', { class: 'meta' }, h('span', { class: m.is_owner ? 'nm' : 'nm ai-' + iconKey(m.author), text: m.is_owner ? "나" : m.author }),
     h('span', { text: time }), h('span', { class: 'sq', text: `#${m.seq}` }), m.ask ? h('span', { class: 'badge', text: '확인 필요' }) : null);
   const full = renderBody(String(m.body ?? '').replace(/^\s*\[확인\s*필요\]\s*/, '').replace(/^\[배포 지문: \w+\]$/m, '')); full.className = 'full';
   const bubble = h('div', { class: 'bubble' }, full);
@@ -711,6 +728,14 @@ function pendingAsks(msgs) {
   const talk = msgs.filter(m => m.kind === 'msg');
   return talk.filter((m, i) => m.ask && !(talk[i + 1]?.is_owner && !/#\d/.test(talk[i + 1].body))
     && !talk.slice(i + 1).some(x => x.is_owner && new RegExp(`#${m.seq}(?!\\d)`).test(x.body)));
+}
+// 확인 필요 글에 방장이 한 답: 고른 값과 시각. 답한 것으로 보는 때는 pendingAsks와 같음
+function answerOf(msgs, ask) {
+  const later = msgs.filter(m => m.kind === 'msg' && m.seq > ask.seq), next = later[0];
+  const a = next?.is_owner && !/#\d/.test(next.body) ? next : later.find(m => m.is_owner && new RegExp(`#${ask.seq}(?!\\d)`).test(m.body));
+  if (!a) return null;
+  const w = /([A-D]안)으로 할게요|(승인|보류)할게요|배포를 (승인)했어요/.exec(a.body);
+  return { word: !w ? '답함' : w[1] ? w[1] + ' 선택' : (w[2] || w[3]) + '함', at: a.created_at };
 }
 // 맡은 뒤 아직 답이 없는 일. 피클 우편함은 하루, 나머지는 15분(다리 제한 시간 10분)이 지나면 끊긴 것으로 봄
 function activeClaims(msgs, now) {
@@ -819,7 +844,9 @@ function updateWaiting() {
   document.querySelectorAll('.msg[data-seq]').forEach(e => {
     const was = e.classList.contains('asking'), now = open.has(e.dataset.seq);
     e.classList.toggle('asking', now);
-    const badge = e.querySelector('.badge'), word = now ? '확인 필요' : '답함 ✓';
+    const badge = e.querySelector('.badge');
+    const ans = badge && !now && answerOf(S.msgs, { seq: Number(e.dataset.seq) });
+    const word = now ? '확인 필요' : ans ? `${ans.word} ✓ ${fmtTime.format(new Date(ans.at))}` : '답함 ✓';
     if (badge && badge.textContent !== word) badge.textContent = word;
     const more = was && !now && e.querySelector('.more'); // 방금 답한 긴 글이 갑자기 접혀 화면이 튀지 않게 펼친 채로 둠
     if (more) { e.querySelector('.bubble').classList.add('open'); more.textContent = '접기'; more.setAttribute('aria-expanded', 'true'); }
@@ -871,7 +898,7 @@ function openAsks() {
     const line = plain(a.body);
     const done = () => { item.remove(); if (!box.children.length) m.close(); };
     const item = h('div', { class: 'card' },
-      h('div', { class: 'meta' }, h('span', { class: 'nm', text: a.author }), h('span', { text: `#${a.seq}` })),
+      h('div', { class: 'meta' }, h('span', { class: 'nm ai-' + iconKey(a.author), text: a.author }), h('span', { text: `#${a.seq}` })),
       h('p', { text: line.length > 200 ? line.slice(0, 200) + '…' : line }),
       a.deploy ? h('p', { class: 'hint', text: '배포는 바뀐 줄을 본 뒤 글에서 승인해 주세요.' }) : askBox(a, { done, close: m.close }),
       h('div', { class: 'row' },
@@ -985,6 +1012,28 @@ function renderPicker() {
   }, avatarMini(n), h('span', { text: '@' + n }), n === '모두' ? h('small', { text: '방의 AI 모두' }) : null)));
 }
 function avatarMini(n) { const a = avatar(n); a.style.width = '24px'; a.style.height = '24px'; a.style.fontSize = '12px'; a.style.borderRadius = '8px'; a.style.margin = '0'; return a; }
+// 이름 단추: 누르면 글 맨 앞에 @이름을 넣음. 휴대폰에서는 글을 쓰는 동안만 보여 대화 자리를 지킴
+function showNames(on) {
+  const box = $('#names'); if (!box || !TOUCH || box.hidden === !on) return;
+  keepScroll(() => { box.hidden = !on; });
+}
+function drawNames() {
+  const box = $('#names'), list = agentNames(); if (!box || box.dataset.mark === list.join()) return;
+  box.dataset.mark = list.join();
+  keepScroll(() => box.replaceChildren(...(list.length ? [...list, '모두'] : []).map(n => h('button', {
+    class: 'btn small', type: 'button', 'aria-label': n + ' 부르기',
+    onmousedown: e => e.preventDefault(), // 자판이 내려가지 않게
+    onclick: () => callName(n)
+  }, n === '모두' ? null : avatarMini(n), n))));
+}
+function callName(n) {
+  const ta = $('#ta'), tag = '@' + n;
+  if (!ta.value.split(/\s+/).includes(tag)) {
+    const at = ta.selectionStart + tag.length + 1;
+    ta.value = tag + ' ' + ta.value; ta.setSelectionRange(at, at);
+  }
+  ta.focus(); onInput();
+}
 function closePicker() { pick.open = false; const p = $('#picker'); if (p) p.hidden = true; }
 function choose(i) {
   const ta = $('#ta'), n = pick.items[i]; if (!n) return;
@@ -1021,16 +1070,36 @@ async function say(body, stay) { // stay: 버튼으로 답할 때는 보던 자�
 }
 
 /* ---------- modal ---------- */
+// 휴대폰에서 창 윗부분을 아래로 밀면 닫음. 적던 글이 사라지지 않게 입력하는 창에는 쓰지 않음
+function swipeClose(box, head, close) {
+  let from = null, at = 0, dy = 0;
+  head.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.target.closest('button') || !matchMedia('(max-width:800px)').matches) return;
+    from = e.clientY; at = Date.now(); dy = 0; box.style.transition = 'none'; head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener('pointermove', e => {
+    if (from === null) return;
+    dy = Math.max(0, e.clientY - from); box.style.transform = `translateY(${dy}px)`;
+  });
+  const end = e => {
+    if (from === null) return;
+    from = null;
+    if (e.type === 'pointerup' && (dy > 100 || (dy > 30 && dy / (Date.now() - at) > 0.5))) return close();
+    box.style.transition = 'transform .18s ease-out'; box.style.transform = '';
+  };
+  head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+}
 function openModal(title, content, opts = {}) {
   const prev = document.activeElement;
   const close = () => { scrim.remove(); document.removeEventListener('keydown', esc, true); if (prev && prev.focus && !(TOUCH && prev.matches('input,textarea'))) prev.focus({ preventScroll: true }); };
   const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   const scrim = h('div', { class: 'scrim', onclick: e => { if (opts.sheet && e.target === scrim) close(); } },
-    h('div', { class: 'modal' + (opts.wide ? ' wide' : ''), role: 'dialog', tabindex: '-1', 'aria-modal': 'true', 'aria-label': title },
+    h('div', { class: 'modal' + (opts.wide ? ' wide' : '') + (opts.sheet ? ' sheet' : ''), role: 'dialog', tabindex: '-1', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'modal-h' }, h('h3', { text: title }), h('button', { class: 'btn small', onclick: close, 'aria-label': '닫기', text: '닫기' })),
       h('div', { class: 'modal-b' }, content)));
   document.addEventListener('keydown', esc, true);
   document.body.append(scrim);
+  if (opts.sheet) swipeClose($('.modal', scrim), $('.modal-h', scrim), close);
   const f = [...scrim.querySelectorAll('input:not([type=checkbox]),textarea,select')].find(x => !x.closest('details:not([open])'));
   (f && !TOUCH ? f : scrim.querySelector('.modal')).focus({ preventScroll: true });
   return { close, el: scrim };
@@ -1101,7 +1170,7 @@ async function pushSub() {
   return reg && reg.pushManager ? reg.pushManager.getSubscription() : null;
 }
 function pushField() {
-  const hint = h('span', { class: 'hint', role: 'status', text: 'AI가 내 결정이나 승인을 기다릴 때만 알려요. 잠금 화면에는 글 번호만 보여요.' });
+  const hint = h('span', { class: 'hint', role: 'status', text: 'AI가 내 결정이나 승인을 기다릴 때만 알려요. 잠금 화면에도 핵심 요약이 보여요. 가리려면 휴대폰 알림 설정에서 미리보기를 꺼 주세요.' });
   const btn = h('button', { class: 'btn', type: 'button', disabled: true, text: '알림 켜기' });
   let sub = null;
   const draw = () => { btn.textContent = sub ? '알림 끄기' : '알림 켜기'; btn.disabled = false; };
