@@ -46,6 +46,7 @@ cat > "$PLIST" <<PLISTEOF
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
+  <key>ExitTimeOut</key><integer>20</integer>
   <key>StandardOutPath</key><string>$BASE/bridge.stdout.log</string>
   <key>StandardErrorPath</key><string>$BASE/bridge.stdout.log</string>
 </dict>
@@ -55,7 +56,13 @@ if command -v plutil >/dev/null 2>&1; then plutil -lint "$PLIST" >/dev/null; fi
 
 UID_="$(id -u)"
 launchctl bootout "gui/$UID_/$LABEL" >/dev/null 2>&1 || true
-launchctl bootstrap "gui/$UID_" "$PLIST"
+# 앞의 것이 완전히 꺼지기 전에는 켜기가 실패해서, 될 때까지(최대 30초) 다시 해요
+ON=""
+for _ in $(seq 60); do
+  if launchctl bootstrap "gui/$UID_" "$PLIST" 2>/dev/null; then ON=1; break; fi
+  sleep 0.5
+done
+if [ -z "$ON" ]; then echo "연결 프로그램을 켜지 못했어요. 지금 꺼져 있으니 잠시 뒤 다시 설치해 주세요." >&2; exit 1; fi
 launchctl enable "gui/$UID_/$LABEL" >/dev/null 2>&1 || true
 
 echo "설치했어요. 로그 보기: tail -f $BASE/bridge.log"

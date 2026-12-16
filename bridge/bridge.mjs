@@ -58,9 +58,10 @@ function loadConfig() {
 function loadState() {
   try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return { rooms: {} }; }
 }
-function saveState(st) {
+let state = { rooms: {}, jobs: [], outbox: [] }; // 읽은 위치, 끝나지 않은 일, 아직 못 올린 글
+function saveState() {
   const tmp = STATE_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(st, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
   fs.renameSync(tmp, STATE_FILE);
 }
 
@@ -118,7 +119,7 @@ function runAgent(agent, prompt, workdir) {
     child.on('error', (e) => finish({ kind: 'error', msg: e.code === 'ENOENT' ? `명령을 찾지 못했어요: ${cmd[0]}` : e.message }));
     child.on('close', (code, sig) => {
       if (timedOut) return finish({ kind: 'timeout' });
-      if (stopping && sig) return finish({ kind: 'aborted' });
+      if (stopping && (sig || code !== 0)) return finish({ kind: 'aborted' });
       finish({ kind: 'done', code, out, err });
     });
     child.stdin.on('error', () => {});
@@ -131,22 +132,56 @@ const paused = new Set();      // 연속 응답 한도에 닿은 방
 const queues = new Map();      // 에이전트 이름 -> Promise 체인
 const pending = new Set();     // 진행 중 작업(--once 종료 대기용)
 
+const queued = new Set();      // 지금 줄 서 있거나 하고 있는 일
+
+// 끝난 일만 state.jobs에서 지움. 멈춘 방·연결 오류·재시작으로 못 끝낸 일은 남아서 resumeJobs가 다시 줄 세움
 function enqueue(agent, job, ctx) {
+  queued.add(job);
   const prev = queues.get(agent.name) || Promise.resolve();
-  const p = prev.then(() => (stopping ? null : handle(agent, job, ctx))).catch((e) => log('작업 오류', agent.name, `#${job.seq}`, e.message));
+  const p = prev.then(() => (stopping ? false : handle(agent, job, ctx)))
+    .then((done) => { if (done) { state.jobs = state.jobs.filter((j) => j !== job); saveState(); } })
+    .catch((e) => log('작업 오류', agent.name, `#${job.seq}`, e.message))
+    .finally(() => queued.delete(job));
   queues.set(agent.name, p);
   pending.add(p);
   p.finally(() => pending.delete(p));
 }
 
-async function post(roomId, agentName, body) {
-  if (paused.has(roomId)) { log('방 일시정지 중이라 글 안 올림', roomId); return false; }
+function resumeJobs(cfg) {
+  for (const job of state.jobs) {
+    if (queued.has(job) || paused.has(job.roomId)) continue;
+    const agent = cfg.agents.find((a) => a.name === job.agent);
+    if (agent) enqueue(agent, job, cfg);
+  }
+}
+
+// 글은 먼저 파일에 적어 두고 올림. 방이 멈췄거나 연결이 끊겼으면 남겨 뒀다가 다음 확인 때 다시 올림
+// shortcut: 서버가 받았는데 응답만 끊기면 같은 글이 두 번 올라갈 수 있음, 실제로 보이면 서버에서 중복을 거르기
+let sending = Promise.resolve();
+function flushOutbox() {
+  sending = sending.then(async () => {
+    for (const item of [...state.outbox]) {
+      const { roomId, as, body } = item;
+      if (paused.has(roomId)) continue;
+      const r = await http('POST', `/rooms/${roomId}/messages`, { body, as });
+      if (r.status === 429) { paused.add(roomId); log('429 연속 응답 한도, 풀리면 올림', roomId); continue; }
+      if (!r.ok && r.status !== 400 && r.status !== 404) throw new Error(`서버 ${r.status}`);
+      if (!r.ok) log('글이 거절돼서 버림', r.status, roomId, as);
+      state.outbox = state.outbox.filter((x) => x !== item);
+      saveState();
+    }
+  }).catch((e) => log('글 올리기 실패, 다시 올릴 거예요', e.message));
+  return sending;
+}
+
+// job을 주면 글을 적어 두는 순간 그 일도 끝난 것으로 저장해, 올리다 꺼져도 다시 답하지 않음
+async function post(roomId, agentName, body, job) {
   let text = String(body);
   if (text.length > BODY_CAP) text = text.slice(0, BODY_CAP) + '\n…(길어서 잘랐어요)';
-  const r = await http('POST', `/rooms/${roomId}/messages`, { body: text, as: agentName });
-  if (r.status === 429) { paused.add(roomId); log('429 연속 응답 한도, 방 멈춤', roomId); return false; }
-  if (!r.ok) { log('글 올리기 실패', r.status, roomId); return false; }
-  return true;
+  state.outbox.push({ roomId, as: agentName, body: text });
+  if (job) state.jobs = state.jobs.filter((j) => j !== job);
+  saveState();
+  await flushOutbox();
 }
 
 // ---------- 배포 ----------
@@ -200,15 +235,21 @@ async function deploy(roomId, dep) {
   await post(roomId, dep.agent, `#${seq} 배포 결과예요.\n${msg}`);
 }
 
+// 끝났으면 true, 나중에 다시 해야 하면 false
 async function handle(agent, job, ctx) {
   const { roomId, seq } = job;
-  if (paused.has(roomId)) { log('멈춘 방이라 건너뜀', agent.name, `#${seq}`); return; }
-  const c = await http('POST', `/rooms/${roomId}/claim`, { task_ref_seq: seq, status_text: '답하는 중', as: agent.name });
-  if (c.status === 409) { log('이미 다른 쪽이 잡음', agent.name, `#${seq}`); return; }
-  if (!c.ok) { log('claim 실패', c.status, agent.name, `#${seq}`); return; }
-  log('잡았어요', agent.name, `#${seq}`);
+  if (paused.has(roomId)) { log('멈춘 방이라 미룸', agent.name, `#${seq}`); return false; }
+  if (!job.runs) {
+    const c = await http('POST', `/rooms/${roomId}/claim`, { task_ref_seq: seq, status_text: '답하는 중', as: agent.name });
+    if (c.status === 409) { log('이미 다른 쪽이 잡음', agent.name, `#${seq}`); return true; }
+    if (!c.ok) { log('claim 실패', c.status, agent.name, `#${seq}`); return c.status < 500; }
+  }
+  job.runs = (job.runs || 0) + 1;
+  saveState();
+  log('잡았어요', agent.name, `#${seq}`, job.runs > 1 ? '다시 시작' : '');
+  if (job.runs > 2) { await post(roomId, agent.name, `#${seq} 답이 두 번 끊겨서 멈췄어요. 다시 불러 주세요`, job); return true; } // 끝없이 다시 돌며 사용량을 쓰지 않게
 
-  if (DRY) { await post(roomId, agent.name, `[dry] would run ${agent.name}`); return; }
+  if (DRY) { await post(roomId, agent.name, `[dry] would run ${agent.name}`, job); return true; }
 
   let brief = '';
   try {
@@ -232,31 +273,33 @@ async function handle(agent, job, ctx) {
   const sec = Math.round((Date.now() - t0) / 1000);
   if (r.kind === 'timeout') {
     log('시간 초과', agent.name, `#${seq}`, `${sec}s`);
-    await post(roomId, agent.name, '시간 초과로 멈췄어요');
+    await post(roomId, agent.name, '시간 초과로 멈췄어요', job);
   } else if (r.kind === 'aborted') {
-    await post(roomId, agent.name, '브리지가 꺼져서 답을 못 했어요. 다시 불러 주세요');
+    log('꺼지는 중이라 멈춤, 다시 켜지면 이어서 함', agent.name, `#${seq}`);
+    return false;
   } else if (r.kind === 'error') {
     log('실행 오류', agent.name, r.msg);
-    await post(roomId, agent.name, '명령을 실행하지 못했어요. 방장 확인이 필요해요');
+    await post(roomId, agent.name, '명령을 실행하지 못했어요. 방장 확인이 필요해요', job);
   } else {
     const out = r.out.trim();
     log('끝', agent.name, `#${seq}`, `exit=${r.code}`, `${sec}s`, `${out.length}자`);
     if (r.code !== 0 && !out) {
       log('stderr', short(r.err, 80));
-      await post(roomId, agent.name, `답을 만들지 못했어요 (종료 코드 ${r.code})`);
+      await post(roomId, agent.name, `답을 만들지 못했어요 (종료 코드 ${r.code})`, job);
     } else {
-      await post(roomId, agent.name, withDeployRequest(agent, out, ctx.deploy) || '(빈 답)');
+      await post(roomId, agent.name, withDeployRequest(agent, out, ctx.deploy) || '(빈 답)', job);
     }
   }
+  return true;
 }
 
-async function pollRoom(room, cfg, state) {
+async function pollRoom(room, cfg) {
   const st = state.rooms;
   if (st[room.id] == null) {
     const c = await http('GET', `/rooms/${room.id}/context`);
     if (!c.ok) throw new Error(`context ${c.status}`);
     st[room.id] = c.data.last_seq ?? 0;
-    saveState(state);
+    saveState();
     log('새 방 등록', room.id, `last_seq=${st[room.id]}`);
     return;
   }
@@ -271,12 +314,12 @@ async function pollRoom(room, cfg, state) {
       if (m.author === agent.name) continue;
       if (ms.includes(agent.name) || ms.includes('모두')) {
         log('멘션', agent.name, `#${m.seq}`, short(m.body, 80));
-        enqueue(agent, { roomId: room.id, seq: m.seq }, cfg);
+        state.jobs.push({ agent: agent.name, roomId: room.id, seq: m.seq });
       }
     }
   }
   const last = Math.max(since, c.data.last_seq ?? 0, ...msgs.map((m) => m.seq));
-  if (last !== since) { st[room.id] = last; saveState(state); }
+  if (last !== since) { st[room.id] = last; saveState(); } // 읽은 위치와 할 일을 한 번에 저장
   if (c.data.deploy && cfg.deploy && !deploying && !DRY && !stopping) {
     deploying = true;
     const p = deploy(room.id, cfg.deploy).catch((e) => log('배포 오류', e.message)).finally(() => { deploying = false; pending.delete(p); });
@@ -284,7 +327,7 @@ async function pollRoom(room, cfg, state) {
   }
 }
 
-async function pollOnce(cfg, state) {
+async function pollOnce(cfg) {
   const r = await http('GET', '/rooms');
   if (!r.ok) throw new Error(`rooms ${r.status}`);
   const rooms = Array.isArray(r.data) ? r.data : r.data.rooms || [];
@@ -295,8 +338,10 @@ async function pollOnce(cfg, state) {
       paused.delete(room.id);
       log('연속 응답 풀림', room.id);
     }
-    await pollRoom(room, cfg, state);
+    await pollRoom(room, cfg);
+    resumeJobs(cfg);
   }
+  await flushOutbox();
 }
 
 // ---------- 메인 ----------
@@ -308,15 +353,15 @@ async function main() {
   if (!KEY) { log('owner-key.txt가 비어 있어요'); process.exit(1); }
   API = cfg.api;
   fs.mkdirSync(cfg.workdir, { recursive: true });
-  const state = loadState();
-  state.rooms ||= {};
+  state = { ...state, ...loadState() };
   log('시작', ONCE ? 'once' : 'loop', DRY ? 'dry' : '', `agents=${cfg.agents.map((a) => a.name).join(',') || '없음'}`);
 
   const onSig = () => {
     if (stopping) return;
     stopping = true;
     log('종료 신호, 마무리해요');
-    setTimeout(() => { for (const c of children) { try { process.kill(-c.pid, 'SIGTERM'); } catch {} } }, 8000).unref();
+    // 맥이 20초 뒤 강제로 끔(install.sh의 ExitTimeOut). 배포 중이면 올리기를 마칠 시간을 줌
+    setTimeout(() => { for (const c of children) { try { process.kill(-c.pid, 'SIGTERM'); } catch {} } }, deploying ? 12000 : 0).unref();
   };
   process.on('SIGTERM', onSig);
   process.on('SIGINT', onSig);
@@ -325,7 +370,7 @@ async function main() {
   while (!stopping) {
     let delay = cfg.pollSec * 1000;
     try {
-      await pollOnce(cfg, state);
+      await pollOnce(cfg);
       fails = 0;
     } catch (e) {
       fails++;

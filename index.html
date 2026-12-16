@@ -217,8 +217,6 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 #splash img{width:96px;height:96px;border-radius:22%}
 #splash.out{opacity:0;pointer-events:none}
 @media (prefers-reduced-motion: reduce){#splash{transition:none}}
-.av.icon{background:#1b2740;padding:3px}
-.av.icon svg{width:100%;height:100%;display:block}
 /* 공식 로고(각 서비스 사이트의 아이콘, 개인용) */
 .av.logo{object-fit:cover;background:#fff;padding:0}
 .av.logo.gemini{padding:5px}
@@ -285,16 +283,8 @@ const fmtTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour:
 const fmtDay = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' });
 const dayKey = d => d.toLocaleDateString('sv', { timeZone: 'Asia/Seoul' });
 function hue(name) { let x = 0; for (const c of String(name)) x = (x * 31 + c.codePointAt(0)) >>> 0; return x % 360; }
-/* 프로필 그림: 클로드·제미나이·피클은 각 서비스 공식 아이콘(av-*.png), 나는 침 그림, 모르는 이름은 첫 글자 */
-const ICONS = (() => {
-  const svg = b => `<svg viewBox="5 5 54 54" xmlns="http://www.w3.org/2000/svg">${b}</svg>`;
-  return {
-    // 나(준석): 침 한 대 — 한의사, 셋을 이끄는 사람
-    me: svg(`<g transform="rotate(35 32 32)"><rect x="29" y="8" width="6" height="18" rx="2" fill="#F3EFE7"/><path d="M29 12h6M29 16h6M29 20h6" stroke="#1b2740" stroke-width="1.4"/><circle cx="32" cy="7" r="3" fill="#F3EFE7"/><path d="M32 26 L32 56" stroke="#F3EFE7" stroke-width="2" stroke-linecap="round"/></g>`),
-  };
-})();
+/* 프로필 그림: 클로드·제미나이·피클은 각 서비스 공식 아이콘(av-*.png), 모르는 이름은 첫 글자 */
 function iconKey(s) {
-  if (s === '나' || s === '방장') return 'me';
   if (/클로드|claude/i.test(s)) return 'claude';
   if (/제미나이|gemini/i.test(s)) return 'gemini';
   if (/피클|pickle/i.test(s)) return 'pickle';
@@ -302,8 +292,7 @@ function iconKey(s) {
 }
 function avatar(name) {
   const s = String(name || '?').trim(), k = iconKey(s);
-  if (k && k !== 'me') return h('img', { class: 'av logo ' + k, src: 'av-' + k + '.png', alt: '', 'aria-hidden': 'true' });
-  if (k) { const d = h('div', { class: 'av icon', 'aria-hidden': 'true' }); d.innerHTML = ICONS[k]; return d; }
+  if (k) return h('img', { class: 'av logo ' + k, src: 'av-' + k + '.png', alt: '', 'aria-hidden': 'true' });
   return h('div', { class: 'av', 'aria-hidden': 'true', style: `background:hsl(${hue(s)} 45% 38%)`, text: [...s][0] || '?' });
 }
 function ago(iso) {
@@ -389,7 +378,7 @@ async function api(path, opt = {}) {
   let data = null;
   try { data = await res.json(); } catch (_) {}
   if (res.status === 401 || res.status === 403) {
-    if (!opt.quiet401) { logout('열쇠가 맞지 않아요. 다시 입력해 주세요.'); throw new AuthError(); }
+    logout('열쇠가 맞지 않아요. 다시 입력해 주세요.'); throw new AuthError();
   }
   return { ok: res.ok, status: res.status, data };
 }

@@ -13,8 +13,10 @@
       "name": "클로드",
       "duty": "총괄",
       "cmd": ["claude", "-p", "--output-format", "text",
+              "--restricted", "--strict-mcp-config",
               "--permission-mode", "dontAsk",
-              "--allowedTools", "Read,WebSearch,WebFetch",
+              "--tools", "Read,Glob,Grep,WebSearch,WebFetch",
+              "--allowedTools", "Read(./**),WebSearch,WebFetch",
               "--disallowedTools", "Bash,Edit,Write,NotebookEdit"],
       "timeoutSec": 600
     },
