@@ -55,6 +55,11 @@ test('허용하지 않은 파일과 위험한 줄은 막음', () => {
   fs.rmSync(at('copy', 'sw.js')); assert.ok(look().block); reset();
   fs.symlinkSync('/etc/hosts', at('copy', 'a.png')); assert.throws(look); reset();
 });
+test('평범한 function 선언은 통과하고, Function 생성자와 나머지 위험한 줄은 대소문자와 상관없이 그대로 막음', () => {
+  for (const [line, blocked] of [['function add(a, b) { return a + b; }', false], ['const f = new Function("return 1");', true], ['FETCH("/x");', true], ['localstorage.x = 1;', true]]) {
+    edit(at('copy'), 'index.html', (s) => s + '\n' + line); assert.equal(!!look().block, blocked, line); reset();
+  }
+});
 test('맥에서 바꾼 내용은 복사본에 들어가고, 둘 다 바꾼 파일은 막음', () => {
   edit(at('copy'), 'sw.js', (s) => s + '\n// 방');
   mac('맥', 'README.md', (s) => s + '\n맥'); const before = look().hash;

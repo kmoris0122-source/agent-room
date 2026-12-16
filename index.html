@@ -145,6 +145,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .bubble hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 .work,.bline{width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bline b{color:var(--text)}
+.trow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;font-size:14px}
+.trow .chip{margin:0}
 
 .composer{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 .composer-in{max-width:860px;margin:0 auto;position:relative}
@@ -701,6 +703,34 @@ function boardRows(msgs, agents, now) {
     return { name: a.name, duty: a.duty || '', state, doing, wait, recent };
   });
 }
+// 맡긴 일별 현황: AI를 부른 글마다 부른 AI가 답했는지(새것부터 5개). 번호 없는 답은 그 AI가 가장 최근에 맡은 일의 답으로 봄(한 번에 하나씩 하므로)
+// 끊김: 맡은 뒤 피클은 하루, 나머지는 15분 넘게 답이 없음. 안 받음: 아직 아무도 맡지 않음(맥이 꺼져 있으면 켜질 때 이어서 함)
+function taskRows(msgs, agents, now) {
+  const jobs = [], find = (who, ref) => jobs.findLast(j => j.agent === who && (ref ? j.ref === ref : !j.mail && !j.reply));
+  for (const m of msgs) {
+    if (m.kind === 'claim') {
+      jobs.push({ agent: m.author, ref: Number((/^#(\d+)/.exec(m.body) || [])[1]), mail: m.body.includes('우편함'), at: new Date(m.created_at).getTime() });
+    } else if (m.kind === 'msg' && !m.is_owner && !/^#\d+ 배포 결과예요/.test(m.body)) {
+      const ref = Number((/^(?:확인이 필요해요\. )?#(\d+)(?:에 대한 답| 답이 두 번 끊겨서)/.exec(m.body) || [])[1]);
+      const j = find(m.author, ref);
+      if (j) { j.reply = m.seq; j.fail = /^(시간 초과로 멈췄어요|명령을 실행하지 못했어요|답을 만들지 못했어요|#\d+ 답이 두 번 끊겨서)/.test(m.body); }
+    }
+  }
+  const told = (seq, head) => msgs.some(m => m.seq > seq && m.is_owner && m.body.startsWith(head));
+  const lead = agents.find(a => (a.duty || '').includes('총괄'))?.name;
+  return msgs.filter(m => m.kind === 'msg' && m.mentions?.length).map(m => {
+    const to = agents.map(a => a.name).filter(n => n !== m.author && (m.mentions.includes(n) || m.mentions.includes('모두'))).map(name => {
+      const j = find(name, m.seq);
+      const state = !j ? '안 받음' : j.fail ? '실패' : j.reply ? '답함' : now - j.at < (j.mail ? 86400000 : 900000) ? (j.mail ? '우편함 대기' : '답하는 중') : '끊김';
+      const again = `@${name} #${m.seq} 다시 `;
+      return { name, state: /실패|끊김/.test(state) && told(m.seq, again) ? '다시 맡김' : state, reply: j?.reply, again };
+    });
+    // 확인을 기다리는 글은 #번호를 적는 순간 답한 것이 되므로 단추를 붙이지 않음
+    const sum = `@${lead} #${m.seq} 답을 모아 `;
+    const ready = lead && !m.ask && to.filter(t => t.state === '답함').length > 1 && !to.some(t => t.state === '답하는 중') && !told(m.seq, sum);
+    return { seq: m.seq, author: m.is_owner ? '나' : m.author, body: m.body, ask: !!m.ask, to, sum: ready ? sum : '' };
+  }).filter(t => t.to.length).slice(-5).reverse();
+}
 // n번째 줄부터 이어지는 인용(>). 복사할 수 있게 > 표시를 뗀 글과 끝난 다음 줄 번호를 돌려줌
 function quoteAt(lines, n) {
   let end = n;
@@ -747,7 +777,8 @@ function updateWaiting() {
   });
   const b = $('#waitBtn'); b.hidden = !asks.length; b.textContent = `확인 대기 ${asks.length}`;
   const w = $('#work'), rows = boardRows(S.msgs, S.ctx?.agents || [], Date.now());
-  const text = rows.length ? '현황 › ' + rows.map(r => `${r.name} ${r.state}`).join(' · ') : '';
+  const stuck = taskRows(S.msgs, S.ctx?.agents || [], Date.now()).flatMap(t => t.to).filter(t => /실패|끊김/.test(t.state)).length;
+  const text = rows.length ? '현황 › ' + (stuck ? `끊긴 일 ${stuck} · ` : '') + rows.map(r => `${r.name} ${r.state}`).join(' · ') : '';
   w.hidden = !text; if (w.textContent !== text) w.textContent = text;
 }
 function openBoard() {
@@ -756,6 +787,24 @@ function openBoard() {
   if (room) box.append(h('div', { class: 'hint', text: `AI 연속 응답 ${room.streak ?? 0}/${room.streak_limit ?? 5}` }));
   const line = (label, seq, text) => h('button', { class: 'bline', type: 'button', onclick: () => { m.close(); jumpTo(seq); } }, h('b', { text: label }), ` #${seq} ${text}`);
   const brief = b => { const t = String(b).replace(/\[확인\s*필요\]|[*#`>]/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  const order = (label, body) => h('button', { class: 'btn small', type: 'button', text: label, onclick: async e => {
+    const b = e.currentTarget; b.disabled = true;
+    if (await say(body)) m.close(); else b.disabled = false;
+  } });
+  const tasks = taskRows(S.msgs, S.ctx?.agents || [], now);
+  if (tasks.length) box.append(h('b', { text: '맡긴 일' }));
+  for (const t of tasks) {
+    const item = h('div', {}, line(t.author, t.seq, brief(t.body)));
+    for (const a of t.to) {
+      const row = h('div', { class: 'trow' }, h('span', { text: a.name }), h('span', { class: 'chip', text: a.state }));
+      if (a.reply) row.append(h('button', { class: 'btn small', type: 'button', text: `#${a.reply} 보기`, onclick: () => { m.close(); jumpTo(a.reply); } }));
+      if (!t.ask && /실패|끊김/.test(a.state)) row.append(order('다시 맡기기', a.again + '맡아 줘. 앞의 답이 끊겼어.'));
+      item.append(row);
+    }
+    if (t.sum) item.append(h('div', { class: 'trow' }, order('답 모아 결론 내기', t.sum + `결론 하나로 정리해 줘. 답은 ${t.to.filter(a => a.state === '답함').map(a => `${a.name} ${a.reply}번`).join(', ')} 글이야. 같은 점, 다른 점, 다음 할 일만 짧게.`)));
+    box.append(item);
+  }
+  if (tasks.length) box.append(h('b', { text: 'AI별' }));
   for (const r of boardRows(S.msgs, S.ctx?.agents || [], now)) {
     box.append(h('div', {},
       h('div', { class: 'meta' }, h('span', { class: 'nm', text: r.name }), h('span', { text: r.duty }), h('span', { class: 'chip', text: r.state })),

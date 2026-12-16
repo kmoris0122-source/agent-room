@@ -11,7 +11,8 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_DIFF = 9000; // 글 하나에 다 보여야 승인할 수 있음
 // 방장 열쇠를 다루는 화면이라 이런 줄이 새로 생기면 맥에서 직접 봄.
 // shortcut: 교묘하게 숨긴 코드는 못 잡음, 그래서 바뀐 줄을 방장에게 그대로 보여 줌
-const RISKY = /KEY_NAME|S\.key|Authorization|localStorage|sessionStorage|indexedDB|document\.cookie|\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b|\bFunction\b|<\s*(script|iframe|object|embed)|\bimport\b|importScripts|https?:|\\[ux][0-9a-f]{2}/i;
+const RISKY = /KEY_NAME|S\.key|Authorization|localStorage|sessionStorage|indexedDB|document\.cookie|\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b|<\s*(script|iframe|object|embed)|\bimport\b|importScripts|https?:|\\[ux][0-9a-f]{2}/i;
+const RISKY_CASE = /\bFunction\b/; // 평범한 function 선언은 막지 않게 대소문자를 가림
 
 const git = (repo, ...a) => execFileSync('git', ['-C', repo, ...a], { maxBuffer: 64 * 1024 * 1024, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -76,7 +77,7 @@ export function inspect(snap, repo, commit) {
   if (files.reduce((n, f) => n + read(snap, f).length, 0) > MAX_BYTES) { res.block = '바뀐 파일이 2MB를 넘어요.'; return res; }
   for (const f of files) res.diff += diffOf(snap, repo, commit, f);
   if (res.diff.length > MAX_DIFF) res.block = '바뀐 줄이 너무 많아 방에서 다 보여 줄 수 없어요.';
-  const bad = res.diff.split('\n').find((l) => l.startsWith('+') && RISKY.test(l));
+  const bad = res.diff.split('\n').find((l) => l.startsWith('+') && (RISKY.test(l) || RISKY_CASE.test(l)));
   if (bad) res.block = `열쇠나 바깥 연결과 관련될 수 있는 줄이 있어요: ${bad.slice(1).trim().slice(0, 120)}`;
   res.hash = sha(JSON.stringify([commit, files.map((f) => [f, sha(read(snap, f))])]));
   return res;
