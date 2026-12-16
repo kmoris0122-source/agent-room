@@ -22,7 +22,7 @@
   --bg:#f5f6f8; --panel:#ffffff; --panel2:#f0f2f5; --text:#1b2230; --sub:#586174; --line:#dfe3ea;
   --accent:#2457d6; --on-accent:#ffffff; --accent-soft:#e6eeff; --own:#e6eeff; --danger:#b3261e;
   --code:#eef0f4; --mention-bg:#dfe9ff; --mention:#1a45b0;
-  --ask:#8a4b00; --ask-line:#d97706; --ask-bg:#fffbeb;
+  --ask:#8a4b00; --ask-line:#d97706; --ask-bg:#fffbeb; --ok:#1a7340;
   --shadow:0 8px 30px rgba(20,30,50,.16);
 }
 @media (prefers-color-scheme: dark){
@@ -30,7 +30,7 @@
     --bg:#0f1218; --panel:#171b23; --panel2:#1e232d; --text:#e8ebf1; --sub:#a0a9b9; --line:#2b313d;
     --accent:#7aa2ff; --on-accent:#0a1124; --accent-soft:#1d2a4a; --own:#1f2d4d; --danger:#ff8a80;
     --code:#0d1016; --mention-bg:#243659; --mention:#a9c4ff;
-    --ask:#fbbf24; --ask-line:#a87a1a; --ask-bg:#2b2310;
+    --ask:#fbbf24; --ask-line:#a87a1a; --ask-bg:#2b2310; --ok:#6fd39a;
     --shadow:0 8px 30px rgba(0,0,0,.5);
   }
 }
@@ -126,8 +126,11 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .day{align-self:center;font-size:12px;color:var(--sub);margin:6px 0 2px}
 
 /* 방장 확인 필요 */
-.badge,.askbox,.msg.asking .more{display:none}
-.msg.asking .badge{display:inline;color:var(--ask);font-weight:700}
+.askbox,.msg.asking .more{display:none}
+.badge{color:var(--ok);font-weight:700}
+.msg.asking .badge{color:var(--ask)}
+.asks .askbox{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.askbox .opt{flex:1 1 100%;text-align:left;line-height:1.4}
 .msg.asking .bubble{background:var(--ask-bg);border-color:var(--ask-line)}
 .msg.asking .askbox{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .askbox .btn,.asks .btn{min-height:44px}
@@ -145,8 +148,19 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .bubble hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 .work,.bline{width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bline b{color:var(--text)}
-.trow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;font-size:14px}
-.trow .chip{margin:0}
+.work{display:flex;align-items:center;gap:6px}
+.work span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.work b{color:var(--accent)}
+.asks{gap:12px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px}
+.ttl{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:600;overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.tag{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:13px}
+.ok{color:var(--ok)}.run{color:var(--accent)}.bad{color:var(--danger)}.hold{color:var(--ask)}
+.tag b{color:var(--text)}
+.ai{padding:4px 12px}
+.ai summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-size:14px}
+.ai summary b+.hint{flex:1}
 
 .composer{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 .composer-in{max-width:860px;margin:0 auto;position:relative}
@@ -212,7 +226,14 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
   .kb-open .composer{padding-bottom:8px}
   .cfoot{display:none}
   .room{min-height:52px}
-  .modal{border-radius:18px}
+  .scrim{align-items:flex-end;padding:0}
+  .modal{border-radius:20px 20px 0 0;max-height:92%}
+  .modal-b{padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
+  /* 얼굴 그림을 이름 옆으로 올려 글이 화면 폭을 다 쓰게 함 */
+  .msg{position:relative}
+  .msg>.av{position:absolute;width:24px;height:24px;border-radius:8px;margin:0}
+  .msg:not(.own) .col{max-width:100%}
+  .msg:not(.own) .meta{padding-left:32px;min-height:24px;align-items:center;margin-bottom:4px}
 }
 /* 시작 화면: 설치 앱으로 열 때 남색 바탕에 아이콘 */
 #splash{position:fixed;inset:0;z-index:999;background:#16233f;display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
@@ -737,13 +758,26 @@ function quoteAt(lines, n) {
   while (end < lines.length && /^\s*>/.test(lines[end])) end++;
   return end === n ? null : { text: lines.slice(n, end).map(l => l.replace(/^\s*> ?/, '')).join('\n').trim(), end };
 }
+// 선택지: 'A안: 내용' 줄이 둘 이상이면 단추로 만듦(A~D, 코드 상자 안은 뺌)
+function askChoices(body) {
+  const out = [];
+  for (const l of String(body).replace(/```[\s\S]*?(```|$)/g, '').split('\n')) {
+    const x = /^\s*(?:[-*]\s+)?\**([A-D]안)\s*(\([^)]*\))?\**\s*[:：]\s*(\S.*)$/.exec(l);
+    if (x && !out.some(o => o.id === x[1])) out.push({ id: x[1], text: `${x[1]}${x[2] || ''} · ${x[3].replace(/[*`]/g, '').trim()}` });
+  }
+  return out.length > 1 ? out : [];
+}
+// 현황·확인 대기에 보여 줄 한 줄 글. 글 번호(#8)는 남기고 제목 표시(# )만 뺌
+const plain = b => String(b).replace(/^\[배포 지문: \w+\]$/gm, '').replace(/\[확인\s*필요\]|^\s*#{1,6}\s|[*`>]/gm, ' ').replace(/\s+/g, ' ').trim();
 /* pure:end */
-function askBox(m) {
+// sheet: '확인 대기' 창에서 열 때 { done: 답한 뒤, close: 창 닫기 }
+function askBox(m, sheet) {
   const reply = word => async e => {
     const bs = [...e.currentTarget.parentNode.children]; bs.forEach(b => { b.disabled = true; });
-    await say(`@${m.author} #${m.seq} ${word}`, true);
-    bs.forEach(b => { b.disabled = false; });
+    if (await say(`@${m.author} #${m.seq} ${word}`, true)) sheet?.done(); // 보낸 뒤에는 잠근 채로 둬 두 번 눌리지 않게
+    else bs.forEach(b => { b.disabled = false; });
   };
+  const opts = m.deploy ? [] : askChoices(m.body);
   const approveDeploy = e => {
     const b = e.currentTarget;
     confirmBox(`#${m.seq}의 코드를 실제 방에 배포할까요? 바뀐 줄을 확인했다면 눌러 주세요. 맥이 시험한 뒤 화면을 올려요.`, '배포 승인', async () => {
@@ -751,16 +785,18 @@ function askBox(m) {
       try {
         const r = await api(`/rooms/${enc(S.cur)}/deploy`, { method: 'POST', body: { seq: m.seq } });
         toast(r.ok ? '승인했어요. 맥이 켜져 있으면 곧 시작해요.' : '승인하지 못했어요. 다시 해 주세요.');
-        if (r.ok) await pollRoom();
+        if (r.ok) { await pollRoom(); return; }
       } catch (err) { if (!(err instanceof AuthError)) toast('연결이 끊겨 승인하지 못했어요.'); }
       b.disabled = false;
     });
   };
   return h('div', { class: 'askbox' },
     m.deploy ? h('button', { class: 'btn primary', type: 'button', onclick: approveDeploy, text: '배포 승인' })
+      : opts.length ? opts.map(o => h('button', { class: 'btn opt', type: 'button', onclick: reply(`${o.id}으로 할게요.`), text: o.text }))
       : h('button', { class: 'btn primary', type: 'button', onclick: reply('승인할게요.'), text: '승인' }),
     h('button', { class: 'btn', type: 'button', onclick: reply('보류할게요.'), text: '보류' }),
     h('button', { class: 'btn', type: 'button', text: '답 쓰기', onclick: () => {
+      sheet?.close();
       const ta = $('#ta'), head = `@${m.author} #${m.seq} `;
       if (!ta.value.startsWith(head)) ta.value = head + ta.value;
       ta.focus(); onInput();
@@ -772,21 +808,27 @@ function updateWaiting() {
   document.querySelectorAll('.msg[data-seq]').forEach(e => {
     const was = e.classList.contains('asking'), now = open.has(e.dataset.seq);
     e.classList.toggle('asking', now);
+    const badge = e.querySelector('.badge'), word = now ? '확인 필요' : '답함 ✓';
+    if (badge && badge.textContent !== word) badge.textContent = word;
     const more = was && !now && e.querySelector('.more'); // 방금 답한 긴 글이 갑자기 접혀 화면이 튀지 않게 펼친 채로 둠
     if (more) { e.querySelector('.bubble').classList.add('open'); more.textContent = '접기'; more.setAttribute('aria-expanded', 'true'); }
   });
   const b = $('#waitBtn'); b.hidden = !asks.length; b.textContent = `확인 대기 ${asks.length}`;
   const w = $('#work'), rows = boardRows(S.msgs, S.ctx?.agents || [], Date.now());
   const stuck = taskRows(S.msgs, S.ctx?.agents || [], Date.now()).flatMap(t => t.to).filter(t => /실패|끊김/.test(t.state)).length;
-  const text = rows.length ? '현황 › ' + (stuck ? `끊긴 일 ${stuck} · ` : '') + rows.map(r => `${r.name} ${r.state}`).join(' · ') : '';
-  w.hidden = !text; if (w.textContent !== text) w.textContent = text;
+  const who = s => { const l = rows.filter(r => r.state === s).map(r => r.name); return l.length ? `${l.join('·')} ${s}` : ''; };
+  const text = [stuck ? `끊긴 일 ${stuck}` : '', who('답하는 중'), who('우편함 대기')].filter(Boolean).join(' · ') || '지금 하는 일 없음';
+  const mark = rows.map(r => r.name).join() + text;
+  w.hidden = !rows.length;
+  if (w.dataset.mark !== mark) { w.dataset.mark = mark; w.replaceChildren(...rows.map(r => avatarMini(r.name)), h('span', { class: stuck ? 'bad' : '', text }), h('b', { text: '현황 ›' })); }
 }
+const tone = s => /답함/.test(s) ? 'ok' : /실패|끊김/.test(s) ? 'bad' : /확인 대기/.test(s) ? 'hold' : /답하는 중|우편함/.test(s) ? 'run' : 'hint';
 function openBoard() {
   const now = Date.now(), box = h('div', { class: 'asks' });
-  const m = openModal('AI별 현황', box), room = S.ctx?.room;
-  if (room) box.append(h('div', { class: 'hint', text: `AI 연속 응답 ${room.streak ?? 0}/${room.streak_limit ?? 5}` }));
-  const line = (label, seq, text) => h('button', { class: 'bline', type: 'button', onclick: () => { m.close(); jumpTo(seq); } }, h('b', { text: label }), ` #${seq} ${text}`);
-  const brief = b => { const t = String(b).replace(/\[확인\s*필요\]|[*#`>]/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  const m = openModal('현황', box, { sheet: true }), room = S.ctx?.room;
+  const go = seq => () => { m.close(); jumpTo(seq); };
+  const line = (label, seq, text) => h('button', { class: 'bline', type: 'button', onclick: go(seq) }, h('b', { text: label }), ` #${seq} ${text}`);
+  const brief = b => { const t = plain(b); return t.length > 60 ? t.slice(0, 60) + '…' : t; };
   const order = (label, body) => h('button', { class: 'btn small', type: 'button', text: label, onclick: async e => {
     const b = e.currentTarget; b.disabled = true;
     if (await say(body)) m.close(); else b.disabled = false;
@@ -794,40 +836,40 @@ function openBoard() {
   const tasks = taskRows(S.msgs, S.ctx?.agents || [], now);
   if (tasks.length) box.append(h('b', { text: '맡긴 일' }));
   for (const t of tasks) {
-    const item = h('div', {}, line(t.author, t.seq, brief(t.body)));
-    for (const a of t.to) {
-      const row = h('div', { class: 'trow' }, h('span', { text: a.name }), h('span', { class: 'chip', text: a.state }));
-      if (a.reply) row.append(h('button', { class: 'btn small', type: 'button', text: `#${a.reply} 보기`, onclick: () => { m.close(); jumpTo(a.reply); } }));
-      if (!t.ask && /실패|끊김/.test(a.state)) row.append(order('다시 맡기기', a.again + '맡아 줘. 앞의 답이 끊겼어.'));
-      item.append(row);
-    }
-    if (t.sum) item.append(h('div', { class: 'trow' }, order('답 모아 결론 내기', t.sum + `결론 하나로 정리해 줘. 답은 ${t.to.filter(a => a.state === '답함').map(a => `${a.name} ${a.reply}번`).join(', ')} 글이야. 같은 점, 다른 점, 다음 할 일만 짧게.`)));
+    const item = h('div', { class: 'card' }, h('button', { class: 'ttl', type: 'button', onclick: go(t.seq), text: brief(t.body) }), h('div', { class: 'hint', text: `${t.author} · #${t.seq}` }),
+      h('div', { class: 'tags' }, t.to.map(a => h(a.reply ? 'button' : 'span', { class: 'tag ' + tone(a.state), type: a.reply ? 'button' : null, onclick: a.reply ? go(a.reply) : null }, avatarMini(a.name), h('b', { text: a.name }), a.state + (a.reply ? ' ›' : '')))));
+    const redo = t.ask ? [] : t.to.filter(a => /실패|끊김/.test(a.state));
+    if (redo.length) item.append(h('div', { class: 'tags' }, redo.map(a => order(`${a.name} 다시 맡기기`, a.again + '맡아 줘. 앞의 답이 끊겼어.'))));
+    if (t.sum) item.append(h('div', { class: 'tags' }, order('답 모아 결론 내기', t.sum + `결론 하나로 정리해 줘. 답은 ${t.to.filter(a => a.state === '답함').map(a => `${a.name} ${a.reply}번`).join(', ')} 글이야. 같은 점, 다른 점, 다음 할 일만 짧게.`)));
     box.append(item);
   }
   if (tasks.length) box.append(h('b', { text: 'AI별' }));
   for (const r of boardRows(S.msgs, S.ctx?.agents || [], now)) {
-    box.append(h('div', {},
-      h('div', { class: 'meta' }, h('span', { class: 'nm', text: r.name }), h('span', { text: r.duty }), h('span', { class: 'chip', text: r.state })),
+    box.append(h('details', { class: 'card ai' },
+      h('summary', {}, avatarMini(r.name), h('b', { text: r.name }), h('span', { class: 'hint', text: r.duty }), h('span', { class: tone(r.state), text: r.state + ' ▾' })),
       r.doing.map(c => line(c.mail ? '우편함' : '진행', c.ref, `글 처리 중 · ${Math.max(0, Math.floor((now - c.at) / 60000))}분째`)),
       r.wait.map(a => line('확인 대기', a.seq, brief(a.body))),
       r.recent.filter(a => !r.wait.includes(a)).map(a => line('올린 글', a.seq, brief(a.body)))));
   }
+  if (room) box.append(h('div', { class: 'hint', text: `AI 연속 응답 ${room.streak ?? 0}/${room.streak_limit ?? 5}` }));
 }
 function openAsks() {
   const box = h('div', { class: 'asks' });
-  const m = openModal('확인 대기', box);
+  const m = openModal('확인 대기', box, { sheet: true });
   pendingAsks(S.msgs).reverse().forEach(a => {
-    const line = a.body.replace(/\[확인\s*필요\]|[*#`>]/g, ' ').replace(/\s+/g, ' ').trim();
-    box.append(h('div', {},
+    const line = plain(a.body);
+    const done = () => { item.remove(); if (!box.children.length) m.close(); };
+    const item = h('div', { class: 'card' },
       h('div', { class: 'meta' }, h('span', { class: 'nm', text: a.author }), h('span', { text: `#${a.seq}` })),
-      h('p', { text: line.length > 90 ? line.slice(0, 90) + '…' : line }),
+      h('p', { text: line.length > 200 ? line.slice(0, 200) + '…' : line }),
+      a.deploy ? h('p', { class: 'hint', text: '배포는 바뀐 줄을 본 뒤 글에서 승인해 주세요.' }) : askBox(a, { done, close: m.close }),
       h('div', { class: 'row' },
         h('button', { class: 'btn', type: 'button', text: '글 보기', onclick: () => { m.close(); jumpTo(a.seq); } }),
         h('button', { class: 'btn', type: 'button', text: '이미 답했어요', onclick: async e => {
-          const b = e.currentTarget, item = b.closest('.asks > div'); b.disabled = true;
-          if (!(await say(`#${a.seq} 확인했어요.`, true))) { b.disabled = false; return; }
-          item.remove(); if (!box.children.length) m.close();
-        } }))));
+          const b = e.currentTarget; b.disabled = true;
+          if (await say(`#${a.seq} 확인했어요.`, true)) done(); else b.disabled = false;
+        } })));
+    box.append(item);
   });
 }
 function jumpTo(seq) {
@@ -972,7 +1014,7 @@ function openModal(title, content, opts = {}) {
   const prev = document.activeElement;
   const close = () => { scrim.remove(); document.removeEventListener('keydown', esc, true); if (prev && prev.focus && !(TOUCH && prev.matches('input,textarea'))) prev.focus({ preventScroll: true }); };
   const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  const scrim = h('div', { class: 'scrim' },
+  const scrim = h('div', { class: 'scrim', onclick: e => { if (opts.sheet && e.target === scrim) close(); } },
     h('div', { class: 'modal' + (opts.wide ? ' wide' : ''), role: 'dialog', tabindex: '-1', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'modal-h' }, h('h3', { text: title }), h('button', { class: 'btn small', onclick: close, 'aria-label': '닫기', text: '닫기' })),
       h('div', { class: 'modal-b' }, content)));

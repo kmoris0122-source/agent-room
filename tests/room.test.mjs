@@ -7,7 +7,7 @@ import { stripTypeScriptTypes } from 'node:module';
 
 const read = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const pure = read('../index.html').match(/\/\* pure:start[^\n]*\n([\s\S]*?)\/\* pure:end \*\//)[1];
-const { pendingAsks, activeClaims, boardRows, quoteAt } = new Function(pure + 'return { pendingAsks, activeClaims, boardRows, quoteAt };')();
+const { pendingAsks, activeClaims, boardRows, taskRows, askChoices, plain, quoteAt } = new Function(pure + 'return { pendingAsks, activeClaims, boardRows, taskRows, askChoices, plain, quoteAt };')();
 const ASK = new Function('return ' + read('../supabase/functions/agent-room/index.ts').match(/^const ASK = (.*);$/m)[1])();
 const claimedBy = new Function(stripTypeScriptTypes(read('../supabase/functions/agent-room/index.ts').match(/^function claimedBy[\s\S]*?^}/m)[0]) + 'return claimedBy;')();
 
@@ -70,6 +70,22 @@ test('AI별 현황', () => {
   const rows = boardRows([ai(1, '정할 것', true, '제미나이'), claim(2, '클로드', '#1 맡음: 답하는 중'), claim(3, '피클', '#1 맡음: 우편함 이슈 #3')], agents, 60000);
   assert.deepEqual(rows.map(r => r.state), ['답하는 중', '확인 대기', '우편함 대기']);
   assert.deepEqual(boardRows([], agents, 0).map(r => r.state), ['쉬는 중', '쉬는 중', '쉬는 중']);
+});
+test('맡긴 일: 답함과 끊김을 가림', () => {
+  const agents = ['클로드', '제미나이'].map(name => ({ name }));
+  const msgs = [{ ...me(1, '@모두 해 줘'), mentions: ['모두'] }, claim(2, '클로드', '#1 맡음: 답하는 중'), claim(3, '제미나이', '#1 맡음: 답하는 중'), ai(4, '끝')];
+  assert.deepEqual(taskRows(msgs, agents, 16 * 60000)[0].to.map(t => [t.name, t.state, t.reply]), [['클로드', '답함', 4], ['제미나이', '끊김', undefined]]);
+});
+test('선택지: A안·B안 줄이 둘 이상일 때만 단추로', () => {
+  const on = s => askChoices(s).map(o => o.text);
+  assert.deepEqual(on('골라 주세요\nA안: 먼저 배포\n- **B안(추천):** `시험` 뒤 배포'), ['A안 · 먼저 배포', 'B안(추천) · 시험 뒤 배포']);
+  assert.deepEqual(on('A안: 하나뿐'), []);
+  assert.deepEqual(on('```\nA안: 예시\nB안: 예시\n```'), []);
+  assert.deepEqual(on('A안: 하나\nA안: 또 하나'), []);
+});
+test('짧은 제목: 글 번호는 남기고 꾸밈 표시와 배포 지문은 뺌', () => {
+  assert.equal(plain('@클로드 #8 승인할게요.'), '@클로드 #8 승인할게요.');
+  assert.equal(plain(`[확인 필요] 배포\n## 제목\n- **굵게** \`코드\`\n\n[배포 지문: ${'a'.repeat(64)}]`), '배포 제목 - 굵게 코드');
 });
 test('배포 요청: 다리가 잰 지문만 남고 확인 필요로 올라감', () => {
   const hash = 'a'.repeat(64), fake = 'b'.repeat(64);
